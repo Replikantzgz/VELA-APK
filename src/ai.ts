@@ -1,11 +1,12 @@
 import { SCRIPT_HELP } from './scripts';
 
-export type Provider = 'anthropic' | 'openai' | 'gemini' | 'compat';
+export type Provider = 'anthropic' | 'openai' | 'gemini' | 'nvidia' | 'compat';
 export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number };
 export const AI_DEFAULTS: Record<Provider, { label: string; model: string; base?: string }> = {
   anthropic: { label: 'Claude (Anthropic)', model: 'claude-sonnet-5-5' },
   openai: { label: 'OpenAI', model: 'gpt-4o' },
   gemini: { label: 'Gemini (Google)', model: 'gemini-2.5-flash' },
+  nvidia: { label: 'NVIDIA NIM', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', base: 'https://integrate.api.nvidia.com/v1' },
   compat: { label: 'Compatible OpenAI', model: '', base: 'https://openrouter.ai/api/v1' },
 };
 export const DEFAULT_AI: AIConfig = { provider: 'anthropic', key: '', model: 'claude-sonnet-5-5', baseUrl: '', withImage: true, auto: false, autoMins: 15 };
@@ -38,10 +39,10 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
     j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
     return (j.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
   }
-  const base = (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : cfg.baseUrl || AI_DEFAULTS.compat.base!).replace(/\/$/, '');
+  const base = (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : cfg.provider === 'nvidia' ? AI_DEFAULTS.nvidia.base! : cfg.baseUrl || AI_DEFAULTS.compat.base!).replace(/\/$/, '');
   r = await fetch(`${base}/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${cfg.key}` },
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role, content: m.image ? [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: m.image } }] : m.text }))] }),
+    body: JSON.stringify({ model, ...(cfg.provider === 'nvidia' ? { max_tokens: maxTokens, temperature: 0.6, chat_template_kwargs: { enable_thinking: false } } : {}), messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role, content: m.image ? [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: m.image } }] : m.text }))] }),
   });
   j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
   return j.choices?.[0]?.message?.content || '';

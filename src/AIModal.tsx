@@ -6,7 +6,8 @@ import { Result, levelsOf } from './ai';
 
 export type ChatItem = { role: 'user' | 'assistant'; text: string; result?: Result | null; time: number };
 
-export function AIModal({ visible, onClose, symbol, items, busy, onAsk, onAnalyze, onLevels, onClearLevels, onSettings, configured }: {
+export function AIModal({ visible, onClose, symbol, items, busy, onAsk, onAnalyze, onLevels, onClearLevels, onSettings, configured, watching, watchInfo, onToggleWatch }: {
+  watching: boolean; watchInfo: string; onToggleWatch: () => void;
   visible: boolean; onClose: () => void; symbol: string; items: ChatItem[]; busy: boolean; onAsk: (q: string) => void; onAnalyze: () => void;
   onLevels: (r: Result) => void; onClearLevels: () => void; onSettings: () => void; configured: boolean;
 }) {
@@ -52,6 +53,8 @@ export function AIModal({ visible, onClose, symbol, items, busy, onAsk, onAnalyz
               <Pressable disabled={busy || !configured} onPress={onAnalyze} style={[st.chip, { backgroundColor: C.accent, opacity: busy || !configured ? 0.5 : 1, paddingHorizontal: 14 }]}><Icon name="creation" size={16} color="#fff" /><Text style={[st.chipTxt, { color: '#fff', marginLeft: 4 }]}>Analizar gráfico</Text></Pressable>
               {['¿Dónde pondrías el stop?', '¿Qué haría falta para ser alcista?'].map(x => <Pressable key={x} disabled={busy || !configured} onPress={() => onAsk(x)} style={[st.chip, { backgroundColor: C.panel2 }]}><Text style={[st.chipTxt, { fontSize: 11 }]} numberOfLines={1}>{x}</Text></Pressable>)}
             </View>
+            <Pressable disabled={!configured} onPress={onToggleWatch} style={[st.chip, { backgroundColor: watching ? C.down : C.panel2, alignSelf: 'flex-start', marginBottom: 8, opacity: configured ? 1 : 0.5 }]}><Icon name={watching ? 'eye-off-outline' : 'eye-outline'} size={16} color={watching ? '#fff' : C.text} /><Text style={[st.chipTxt, { marginLeft: 4 }, watching && { color: '#fff' }]}>{watching ? 'Dejar de vigilar' : 'Vigilar este activo (cada 15 min)'}</Text></Pressable>
+            {watching && <Text style={[st.small, { marginBottom: 8 }]}>{watchInfo}. Avisa y dibuja solo si ve una operación clara. Mantén la app abierta.</Text>}
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <TextInput value={q} onChangeText={setQ} placeholder="Pregunta sobre este gráfico…" placeholderTextColor={C.muted} style={[st.input, { flex: 1, marginVertical: 0 }]} onSubmitEditing={() => { if (q.trim()) { onAsk(q.trim()); setQ(''); } }} />
               <HBtn icon="send" color={C.accent} onPress={() => { if (q.trim() && !busy && configured) { onAsk(q.trim()); setQ(''); } }} />

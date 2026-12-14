@@ -94,3 +94,18 @@ export function levelsOf(r: Result | null) {
   if (r.target) out.push({ p: r.target, color: '#e040fb', label: 'Objetivo IA' });
   return out;
 }
+
+// ---- Vigilancia: solo avisar cuando la operación es clara ----
+export const WATCH_EXTRA = `\n\nMODO VIGILANCIA: sé muy exigente. Solo rellena entry, stop y target si hay una operación CLARA y con buena relación riesgo/beneficio (≥1.5) alineada con la tendencia; en cualquier otro caso pon bias "neutral" y entry, stop y target a null. confidence debe reflejar la calidad real del setup.`;
+export const WATCH_MIN_CONF = 70;
+export type Signal = { dir: 'long' | 'short'; entry: number; stop: number; target: number; rr: number };
+export function clearSignal(r: Result | null): Signal | null {
+  if (!r || !r.entry || !r.stop || !r.target) return null;
+  const dir = r.bias === 'alcista' ? 'long' : r.bias === 'bajista' ? 'short' : null;
+  if (!dir || (r.confidence ?? 0) < WATCH_MIN_CONF) return null;
+  const risk = dir === 'long' ? r.entry - r.stop : r.stop - r.entry;
+  const reward = dir === 'long' ? r.target - r.entry : r.entry - r.target;
+  if (risk <= 0 || reward <= 0) return null;
+  const rr = reward / risk;
+  return rr >= 1.5 ? { dir, entry: r.entry, stop: r.stop, target: r.target, rr } : null;
+}

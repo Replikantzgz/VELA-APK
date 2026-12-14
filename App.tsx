@@ -13,7 +13,8 @@ import * as SecureStore from 'expo-secure-store';
 import { AIModal, ChatItem } from './src/AIModal';
 import { BacktestModal, IndicatorsSheet, ParamsModal, ScriptEditor } from './src/IndicatorUI';
 import { MarketScreen } from './src/Market';
-import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, askAI, describeSnapshot, extractCode, levelsOf, parseResult } from './src/ai';
+import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, askAI, clearSignal, describeSnapshot, extractCode, levelsOf, parseResult } from './src/ai';
+import { ensureNotifications, notify } from './src/notify';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
 import { APP_VERSION, DEFAULT_UPDATE_SOURCE, UpdateInfo, checkForUpdate } from './src/update';
@@ -106,6 +107,11 @@ function Main() {
   const [textVal, setTextVal] = useState('');
   const snapRes = useRef<Record<string, (s: any) => void>>({});
   const lastAuto = useRef(0);
+  const [watch, setWatch] = usePersist<{ on: boolean; symId: string; iv: string }>('watch', { on: false, symId: '', iv: '' });
+  const [watchAt, setWatchAt] = useState(0);
+  const watchBusy = useRef(false);
+  const lastSig = useRef<{ dir: string; entry: number; t: number } | null>(null);
+  const runWatchRef = useRef<() => void>(() => {});
   const cmpRef = useRef<Sym | null>(null); cmpRef.current = cmp;
   const [err, setErr] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -253,6 +259,45 @@ function Main() {
     } catch (e: any) { if (!silent) Alert.alert('IA', e.message); else showToast('IA: ' + e.message, C.down); }
     setAiBusy(false);
   };
+  const runWatch = async () => {
+    if (!watch.on || !aiKey || watchBusy.current || aiBusy) return;
+    if (curRef.current.id !== watch.symId || ivRef.current !== watch.iv) { showToast(`Vigilancia: abre el gráfico ${watch.symId.split(':')[1] || ''} ${watch.iv} para que lo revise`, C.muted); return; }
+    watchBusy.current = true;
+    try {
+      const snap = await getSnapshot(cfg.withImage); snap.change24 = quotes[cur.id]?.change;
+      const raw = await askAI(cfg, SYSTEM_ANALYST + WATCH_EXTRA, [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }]);
+      const { clean, result } = parseResult(raw);
+      setWatchAt(Date.now());
+      const sig = clearSignal(result);
+      if (!sig || !result) return;
+      const prev = lastSig.current;
+      if (prev && prev.dir === sig.dir && Math.abs(prev.entry - sig.entry) / sig.entry < 0.003 && Date.now() - prev.t < 3 * 3600000) return;
+      lastSig.current = { dir: sig.dir, entry: sig.entry, t: Date.now() };
+      send({ type: 'clearAI' }); send({ type: 'addLevels', levels: levelsOf(result) });
+      setChat(c => [...c, { role: 'user', text: 'Vigilancia automática', time: Date.now() }, { role: 'assistant', text: clean, result, time: Date.now() }]);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const f = (v: number) => fmtPrice(v);
+      const title = `${cur.symbol} · ${sig.dir === 'long' ? 'LARGA' : 'CORTA'} (${result.confidence}%)`;
+      const body = `Entrada ${f(sig.entry)} · Stop ${f(sig.stop)} · Objetivo ${f(sig.target)} · R/B ${sig.rr.toFixed(1)}`;
+      showToast(`${title}: ${body}`, sig.dir === 'long' ? C.up : C.down);
+      notify(title, body);
+    } catch (e: any) { showToast('Vigilancia: ' + e.message, C.down); } finally { watchBusy.current = false; }
+  };
+  runWatchRef.current = runWatch;
+  useEffect(() => {
+    if (!watch.on || !aiKey) return;
+    const id = setInterval(() => runWatchRef.current(), 15 * 60000);
+    const sub = AppState.addEventListener('change', st => { if (st === 'active' && Date.now() - lastWatchAt.current > 15 * 60000) runWatchRef.current(); });
+    return () => { clearInterval(id); sub.remove(); };
+  }, [watch.on, aiKey]);
+  const lastWatchAt = useRef(0); lastWatchAt.current = watchAt;
+  const toggleAIWatch = async () => {
+    if (watch.on) { setWatch({ ...watch, on: false }); showToast('Vigilancia desactivada', C.muted); return; }
+    await ensureNotifications();
+    lastSig.current = null; setWatch({ on: true, symId: cur.id, iv });
+    showToast(`Vigilando ${cur.symbol} ${iv} cada 15 min`, C.accent);
+    setTimeout(() => runWatchRef.current(), 600);
+  };
   const onNewBar = () => { if (ai.auto && aiKey && Date.now() - lastAuto.current > ai.autoMins * 60000) { lastAuto.current = Date.now(); runAI(undefined, true); } };
   const genScript = async (prompt: string) => {
     setGenBusy(true);
@@ -385,6 +430,7 @@ function Main() {
         onTest={(code, params) => { setTestRes(null); send({ type: 'testScript', code, params }); }} />
       <BacktestModal visible={btOpen} onClose={() => setBtOpen(false)} list={bt} />
       <AIModal visible={aiOpen} onClose={() => setAiOpen(false)} symbol={cur.symbol} items={chat} busy={aiBusy} configured={!!aiKey}
+        watching={watch.on} watchInfo={watch.on ? `Vigilando ${watch.symId.split(':')[1] || ''} ${watch.iv}${watchAt ? ' · última revisión ' + new Date(watchAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}` : ''} onToggleWatch={toggleAIWatch}
         onAsk={q => runAI(q)} onAnalyze={() => runAI()} onSettings={() => { setAiOpen(false); setTab('settings'); }}
         onLevels={r => { send({ type: 'addLevels', levels: levelsOf(r) }); setAiOpen(false); setTab('chart'); }} onClearLevels={() => send({ type: 'clearAI' })} />
       <Sheet visible={modal === 'more'} title="Más opciones" onClose={() => setModal(null)}>

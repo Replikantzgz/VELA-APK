@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C, HBtn, Icon, st } from './ui';
-import { Result, levelsOf } from './ai';
+import { Result, planOf } from './ai';
 
 export type ChatItem = { role: 'user' | 'assistant'; text: string; result?: Result | null; time: number };
 
@@ -25,7 +25,7 @@ export function AIModal({ visible, onClose, symbol, items, busy, onAsk, onAnalyz
           </View>
           <ScrollView ref={sc} style={st.flex} contentContainerStyle={{ padding: 12, gap: 10 }} keyboardShouldPersistTaps="handled">
             {!configured && <Pressable onPress={onSettings} style={st.box}><Text style={st.rowTxt}>Configura tu IA</Text><Text style={st.small}>Pega tu API key (Claude, OpenAI, Gemini o compatible) en Ajustes → IA. La clave se guarda cifrada en tu móvil y solo se envía al proveedor que elijas.</Text></Pressable>}
-            {items.length === 0 && configured && <Text style={st.small}>Pulsa «Analizar gráfico» para que la IA lea las velas, los indicadores y una imagen del gráfico actual. Después puedes hacerle preguntas.</Text>}
+            {items.length === 0 && configured && <Text style={st.small}>Pulsa «Analizar gráfico»: la IA actúa como trader profesional, cuenta la historia del gráfico y dibuja en él tendencias, Fibonacci, zonas y, si ve una operación con probabilidad ≥60 %, entrada, stop y TP1/TP2/TP3. Después puedes hacerle preguntas.</Text>}
             {items.map((m, i) => m.role === 'user' ? (
               <View key={i} style={{ alignSelf: 'flex-end', backgroundColor: C.panel2, borderRadius: 10, padding: 10, maxWidth: '85%' }}><Text style={{ color: C.text, fontSize: 14 }}>{m.text}</Text></View>
             ) : (
@@ -33,14 +33,17 @@ export function AIModal({ visible, onClose, symbol, items, busy, onAsk, onAnalyz
                 {m.result?.bias && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
                     <View style={{ backgroundColor: biasColor(m.result.bias), borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 }}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>{m.result.bias.toUpperCase()}</Text></View>
-                    {m.result.confidence != null && <Text style={[st.small, { marginLeft: 8 }]}>confianza {m.result.confidence}%</Text>}
+                    {(m.result.probability ?? m.result.confidence) != null && <Text style={[st.small, { marginLeft: 8 }]}>probabilidad {Math.round((m.result.probability ?? m.result.confidence)!)}%</Text>}
+                    {m.result.status && /pend|espera/i.test(m.result.status) && <View style={{ backgroundColor: '#ff9800', borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3, marginLeft: 8 }}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 11 }}>ESPERAR</Text></View>}
+                    {!!m.result.setup && <Text style={[st.small, { marginLeft: 8, flex: 1 }]} numberOfLines={1}>· {m.result.setup}</Text>}
                   </View>
                 )}
+                {!!m.result?.trigger && /pend|espera/i.test(m.result.status || '') && <Text style={{ color: '#ff9800', fontSize: 13, marginBottom: 6 }}>⏳ Entrada cuando: {m.result.trigger}</Text>}
                 <Text style={{ color: C.text, fontSize: 14, lineHeight: 20 }} selectable>{m.text}</Text>
-                {m.result && levelsOf(m.result).length > 0 && (
+                {m.result && (planOf(m.result) || m.result.trendlines?.length || m.result.fib || m.result.zones?.length || m.result.support?.length || m.result.resistance?.length) && (
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                    <Pressable onPress={() => onLevels(m.result!)} style={[st.chip, { backgroundColor: C.accent }]}><Icon name="chart-line" size={16} color="#fff" /><Text style={[st.chipTxt, { color: '#fff', marginLeft: 4 }]}>Dibujar niveles</Text></Pressable>
-                    <Pressable onPress={onClearLevels} style={[st.chip, { backgroundColor: C.panel2 }]}><Text style={st.chipTxt}>Quitar</Text></Pressable>
+                    <Pressable onPress={() => onLevels(m.result!)} style={[st.chip, { backgroundColor: C.accent }]}><Icon name="chart-line" size={16} color="#fff" /><Text style={[st.chipTxt, { color: '#fff', marginLeft: 4 }]}>Ver en el gráfico</Text></Pressable>
+                    <Pressable onPress={onClearLevels} style={[st.chip, { backgroundColor: C.panel2 }]}><Text style={st.chipTxt}>Quitar dibujos IA</Text></Pressable>
                   </View>
                 )}
                 <Text style={[st.small, { marginTop: 8, fontSize: 10 }]}>{new Date(m.time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} · Orientativo, no es asesoramiento financiero.</Text>

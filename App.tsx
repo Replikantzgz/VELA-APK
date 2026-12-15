@@ -13,7 +13,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AIModal, ChatItem } from './src/AIModal';
 import { BacktestModal, IndicatorsSheet, ParamsModal, ScriptEditor } from './src/IndicatorUI';
 import { MarketScreen } from './src/Market';
-import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, askAI, clearSignal, describeSnapshot, extractCode, levelsOf, parseResult } from './src/ai';
+import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, windowOf } from './src/ai';
 import { ensureNotifications, notify } from './src/notify';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
@@ -252,8 +252,9 @@ function Main() {
       const withImg = cfg.withImage && !question;
       const snap = await getSnapshot(withImg); snap.change24 = quotes[cur.id]?.change;
       const hist: Msg[] = chat.slice(-4).map(m => ({ role: m.role, text: m.text }));
-      const raw = await askAI(cfg, SYSTEM_ANALYST, [...hist, { role: 'user', text: describeSnapshot(snap, question), image: withImg ? snap.image : null }]);
+      const raw = await askAI(cfg, SYSTEM_ANALYST, [...hist, { role: 'user', text: describeSnapshot(snap, question), image: withImg ? snap.image : null }], 3200, 0.2);
       const { clean, result } = parseResult(raw);
+      if (!question && result) send(drawPayload(result, windowOf(snap)));
       setChat(c => [...c, { role: 'user', text: question || (silent ? 'Análisis automático al cerrar vela' : 'Analiza el gráfico'), time: Date.now() }, { role: 'assistant', text: clean, result, time: Date.now() }]);
       if (silent) { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); showToast(`IA ${cur.symbol}: ${result?.bias || 'análisis'}${result?.summary ? ' · ' + result.summary : ''}`, result?.bias === 'alcista' ? C.up : result?.bias === 'bajista' ? C.down : C.accent); }
     } catch (e: any) { if (!silent) Alert.alert('IA', e.message); else showToast('IA: ' + e.message, C.down); }
@@ -265,7 +266,7 @@ function Main() {
     watchBusy.current = true;
     try {
       const snap = await getSnapshot(cfg.withImage); snap.change24 = quotes[cur.id]?.change;
-      const raw = await askAI(cfg, SYSTEM_ANALYST + WATCH_EXTRA, [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }]);
+      const raw = await askAI(cfg, SYSTEM_ANALYST + WATCH_EXTRA, [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }], 3200, 0.1);
       const { clean, result } = parseResult(raw);
       setWatchAt(Date.now());
       const sig = clearSignal(result);
@@ -273,12 +274,12 @@ function Main() {
       const prev = lastSig.current;
       if (prev && prev.dir === sig.dir && Math.abs(prev.entry - sig.entry) / sig.entry < 0.003 && Date.now() - prev.t < 3 * 3600000) return;
       lastSig.current = { dir: sig.dir, entry: sig.entry, t: Date.now() };
-      send({ type: 'clearAI' }); send({ type: 'addLevels', levels: levelsOf(result) });
+      send(drawPayload(result, windowOf(snap), 65));
       setChat(c => [...c, { role: 'user', text: 'Vigilancia automática', time: Date.now() }, { role: 'assistant', text: clean, result, time: Date.now() }]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       const f = (v: number) => fmtPrice(v);
-      const title = `${cur.symbol} · ${sig.dir === 'long' ? 'LARGA' : 'CORTA'} (${result.confidence}%)`;
-      const body = `Entrada ${f(sig.entry)} · Stop ${f(sig.stop)} · Objetivo ${f(sig.target)} · R/B ${sig.rr.toFixed(1)}`;
+      const title = `${cur.symbol} · ${sig.pending ? 'PENDIENTE ' : ''}${sig.dir === 'long' ? 'LARGA' : 'CORTA'} (${Math.round(sig.prob)}%)`;
+      const body = `${sig.pending && sig.trigger ? sig.trigger + ' · ' : ''}Entrada ${f(sig.entry)} · Stop ${f(sig.stop)} · TP1 ${f(sig.tps[0])} · TP2 ${f(sig.tps[1])} · TP3 ${f(sig.tps[2])}`;
       showToast(`${title}: ${body}`, sig.dir === 'long' ? C.up : C.down);
       notify(title, body);
     } catch (e: any) { showToast('Vigilancia: ' + e.message, C.down); } finally { watchBusy.current = false; }
@@ -432,7 +433,7 @@ function Main() {
       <AIModal visible={aiOpen} onClose={() => setAiOpen(false)} symbol={cur.symbol} items={chat} busy={aiBusy} configured={!!aiKey}
         watching={watch.on} watchInfo={watch.on ? `Vigilando ${watch.symId.split(':')[1] || ''} ${watch.iv}${watchAt ? ' · última revisión ' + new Date(watchAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}` : ''} onToggleWatch={toggleAIWatch}
         onAsk={q => runAI(q)} onAnalyze={() => runAI()} onSettings={() => { setAiOpen(false); setTab('settings'); }}
-        onLevels={r => { send({ type: 'addLevels', levels: levelsOf(r) }); setAiOpen(false); setTab('chart'); }} onClearLevels={() => send({ type: 'clearAI' })} />
+        onLevels={() => { setAiOpen(false); setTab('chart'); }} onClearLevels={() => send({ type: 'clearAI' })} />
       <Sheet visible={modal === 'more'} title="Más opciones" onClose={() => setModal(null)}>
         {([
           ['chart-box-outline', 'Tipo de gráfico', () => setModal('type')],

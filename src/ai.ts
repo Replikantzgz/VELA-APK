@@ -1,4 +1,6 @@
 import { SCRIPT_HELP } from './scripts';
+import { KNOWLEDGE } from './knowledge';
+import { atrPct, ema, rsi } from './ta';
 
 export type Provider = 'anthropic' | 'openai' | 'gemini' | 'nvidia' | 'compat';
 export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number };
@@ -13,11 +15,13 @@ export const DEFAULT_AI: AIConfig = { provider: 'anthropic', key: '', model: 'cl
 
 export type Msg = { role: 'user' | 'assistant'; text: string; image?: string | null };
 export type Snapshot = { bars: number[][]; ind: { name: string; values: (number | null)[] }[]; image?: string | null; label: string; tf: string; decimals: number; change24?: number };
-export type Result = { bias?: string; confidence?: number; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number };
+export type Pt = { i: number; p: number };
+export type Result = { bias?: string; confidence?: number; probability?: number; status?: string; trigger?: string; setup?: string; story?: string; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number; tp1?: number; tp2?: number; tp3?: number;
+  trendlines?: { a: Pt; b: Pt; label?: string }[]; fib?: { a: Pt; b: Pt } | null; zones?: { i: number; hi: number; lo: number; label?: string; kind?: string }[] };
 
 const b64 = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
 
-export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxTokens = 1800): Promise<string> {
+export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxTokens = 1800, temp?: number): Promise<string> {
   if (!cfg.key) throw new Error('Falta la API key de la IA (Ajustes → IA).');
   const model = cfg.model || AI_DEFAULTS[cfg.provider].model;
   if (!model) throw new Error('Indica el modelo en Ajustes → IA.');
@@ -25,7 +29,7 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   if (cfg.provider === 'anthropic') {
     r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: msgs.map(m => ({ role: m.role, content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })) }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, ...(temp != null ? { temperature: temp } : {}), system, messages: msgs.map(m => ({ role: m.role, content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })) }),
     });
     j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
     return (j.content || []).map((c: any) => c.text || '').join('');
@@ -33,7 +37,7 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   if (cfg.provider === 'gemini') {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { maxOutputTokens: maxTokens },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { maxOutputTokens: maxTokens, ...(temp != null ? { temperature: temp } : {}) },
         contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }, ...(m.image ? [{ inline_data: { mime_type: 'image/jpeg', data: b64(m.image) } }] : [])] })) }),
     });
     j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
@@ -42,18 +46,34 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   const base = (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : cfg.provider === 'nvidia' ? AI_DEFAULTS.nvidia.base! : cfg.baseUrl || AI_DEFAULTS.compat.base!).replace(/\/$/, '');
   r = await fetch(`${base}/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${cfg.key}` },
-    body: JSON.stringify({ model, ...(cfg.provider === 'nvidia' ? { max_tokens: maxTokens, temperature: 0.6, chat_template_kwargs: { enable_thinking: false } } : {}), messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role, content: m.image ? [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: m.image } }] : m.text }))] }),
+    body: JSON.stringify({ model, ...(cfg.provider === 'nvidia' ? { max_tokens: maxTokens, temperature: temp ?? 0.6, seed: 42, chat_template_kwargs: { enable_thinking: false } } : cfg.provider === 'compat' && temp != null ? { temperature: temp } : {}), messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role, content: m.image ? [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: m.image } }] : m.text }))] }),
   });
   j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
   return j.choices?.[0]?.message?.content || '';
 }
 
-export const SYSTEM_ANALYST = `Eres un analista técnico de mercados con mucha experiencia. Recibes datos reales de un gráfico (velas OHLCV recientes, valores de indicadores y a veces una imagen del gráfico).
-Responde SIEMPRE en español, claro y conciso (máx. 220 palabras): 1) sesgo y estructura de tendencia, 2) niveles clave (soportes/resistencias), 3) lectura de los indicadores, 4) escenario alcista y bajista con invalidación, 5) riesgos.
-No inventes datos que no aparezcan. No prometas resultados; esto no es asesoramiento financiero.
-Termina SIEMPRE con un bloque json exacto, sin texto después:
+export const SYSTEM_ANALYST = `Eres un trader profesional con 20 años de experiencia en cripto, forex, índices y acciones, y a la vez mentor: lees el gráfico como un institucional y lo cuentas con claridad. Recibes datos reales (velas OHLCV numeradas, estadísticas calculadas por la app, pivotes, indicadores y a veces la imagen del gráfico). Usa SOLO esos datos; no inventes precios ni velas.
+${KNOWLEDGE}
+═══ FORMATO DE RESPUESTA (obligatorio, en español) ═══
+Texto (máx. 260 palabras), con estos encabezados exactos en negrita:
+**Historia del gráfico:** 2-3 frases contando qué ha pasado y quién domina (compradores/vendedores/«dinero inteligente»), con la fase (acumulación, markup, distribución, markdown, rango).
+**Estructura y niveles:** tendencia, BOS/CHoCH, soportes/resistencias, liquidez.
+**Patrón y señales:** patrón o setup detectado, volumen, indicadores.
+**Plan:** SIEMPRE buscas la mejor operación posible; un trader profesional siempre tiene un plan. Indica estado ACTIVA (entrar ya) o PENDIENTE (esperar a que el precio llegue a la zona de entrada o a una confirmación: di exactamente qué debe ocurrir, p. ej. «retroceso a 0.618 con vela de rechazo» o «cierre por encima de X»), dirección, entrada, stop, TP1/TP2/TP3 y por qué. Solo respondes «Sin operación» si de verdad es INVIABLE (sin estructura legible, rango sin bordes claros, volatilidad muerta o probabilidad <60% incluso esperando la entrada ideal) y explicas por qué.
+**Riesgos:** qué invalida la idea.
+No es asesoramiento financiero; no prometas resultados.
+
+Después, SIN texto posterior, un bloque json exacto. Coordenadas: precios reales; el índice i es el número de la primera columna de las velas (0 = la más antigua enviada, el último número = la vela actual; puedes proyectar hacia el futuro hasta +40). Reglas del json:
+- probability: número 0-100 calculado con la rúbrica (máx. 85), suponiendo que la entrada se ejecuta. Si es <60 y no hay forma razonable de mejorarla esperando: entry, stop, tp1, tp2, tp3 = null y bias "neutral" (operación inviable).
+- status: "activa" si el precio está ya en la zona de entrada (a ≤1 ATR); "pendiente" si hay que esperar (entry en la zona donde se activaría: retroceso a fib/OB/FVG/soporte-resistencia, o nivel de ruptura-retest, hasta ~5 ATR del precio). Con "pendiente" rellena trigger: la condición exacta de entrada en una frase.
+- Si hay operación: tp1, tp2, tp3 escalonados en el sentido de la operación; riesgo/beneficio hasta tp2 ≥ 1.5; stop en el punto de invalidación.
+- Prefiere siempre dar una operación (activa o pendiente) con probabilidad ≥60% antes que «sin operación».
+- trendlines: hasta 2 líneas de tendencia/canales reales que toquen ≥2 mínimos (alcista) o máximos (bajista) de las velas dadas, con puntos a y b (i y p) de esas velas; la línea se prolonga a la derecha.
+- fib: el último impulso significativo (a = inicio del impulso, b = final del impulso) o null.
+- zones: hasta 2 zonas de oferta/demanda u order blocks válidos: {i: vela donde nace, hi, lo, label}.
+- support/resistance: hasta 3 cada uno, ordenados por cercanía al precio.
 \`\`\`json
-{"bias":"alcista|bajista|neutral","confidence":0-100,"summary":"una frase","support":[precios],"resistance":[precios],"entry":precio_o_null,"stop":precio_o_null,"target":precio_o_null}
+{"bias":"alcista|bajista|neutral","confidence":0-100,"probability":0-100,"status":"activa|pendiente","trigger":"condición de entrada si es pendiente","setup":"nombre corto del setup","summary":"una frase","support":[precios],"resistance":[precios],"entry":precio_o_null,"stop":precio_o_null,"tp1":precio_o_null,"tp2":precio_o_null,"tp3":precio_o_null,"trendlines":[{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio},"label":"Tendencia alcista"}],"fib":{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio}},"zones":[{"i":n,"hi":precio,"lo":precio,"label":"Demanda"}]}
 \`\`\``;
 
 export const SYSTEM_SCRIPT = `Eres experto en escribir indicadores y estrategias para el motor de scripts de la app Vela (JavaScript). Devuelve SOLO el código dentro de un bloque \`\`\`js, sin explicaciones.
@@ -61,15 +81,35 @@ El código es el cuerpo de una función (sin function ni return). No uses librer
 ${SCRIPT_HELP}
 Reglas: las series son arrays con un valor por vela (pueden tener null al inicio). Usa map(), series() o las funciones dadas para operar entre series. Si es un oscilador usa plot en escala propia (el usuario elige panel). Usa input() para parámetros. Si el usuario pide estrategia, añade entry/exit/risk.`;
 
+export const WIN = 120;
+export const windowOf = (s: Snapshot) => Math.min(WIN, s.bars.length);
 export function describeSnapshot(s: Snapshot, extra?: string) {
-  const d = s.decimals, f = (v: number) => (v == null ? 'na' : Number(v).toFixed(d));
-  const last = s.bars[s.bars.length - 1];
-  const hi = Math.max(...s.bars.map(b => b[2])), lo = Math.min(...s.bars.map(b => b[3]));
-  const rows = s.bars.slice(-60).map(b => `${new Date(b[0] * 1000).toISOString().slice(5, 16).replace('T', ' ')},${f(b[1])},${f(b[2])},${f(b[3])},${f(b[4])},${b[5]}`).join('\n');
+  const d = s.decimals, f = (v: number | null | undefined) => (v == null || isNaN(v as number) ? 'na' : Number(v).toFixed(d));
+  const all = s.bars, w = windowOf(s), bars = all.slice(-w);
+  const last = bars[bars.length - 1];
+  const H = all.map(b => b[2]), L = all.map(b => b[3]), Cl = all.map(b => b[4]), V = all.map(b => b[5]);
+  const hi = Math.max(...bars.map(b => b[2])), lo = Math.min(...bars.map(b => b[3]));
+  const atr = (atrPct(H, L, Cl, 14) / 100) * Cl[Cl.length - 1];
+  const e20 = ema(Cl, 20), e50 = ema(Cl, 50), r14 = rsi(Cl, 14);
+  const vAvg = V.slice(-20).reduce((a, b) => a + b, 0) / Math.max(1, Math.min(20, V.length));
+  // pivotes (fractales de 3 velas a cada lado) dentro de la ventana enviada
+  const piv: string[] = []; const sh: number[] = [], sl: number[] = [];
+  for (let i = 3; i < bars.length - 3; i++) {
+    const isH = [1, 2, 3].every(k => bars[i][2] > bars[i - k][2] && bars[i][2] >= bars[i + k][2]);
+    const isL = [1, 2, 3].every(k => bars[i][3] < bars[i - k][3] && bars[i][3] <= bars[i + k][3]);
+    if (isH) { sh.push(bars[i][2]); piv.push(`máx #${i}=${f(bars[i][2])}`); }
+    if (isL) { sl.push(bars[i][3]); piv.push(`mín #${i}=${f(bars[i][3])}`); }
+  }
+  const trend = (a: number[]) => (a.length < 2 ? 'n/d' : a[a.length - 1] > a[a.length - 2] ? 'sube' : 'baja');
+  const struct = `últimos máximos ${trend(sh)} · últimos mínimos ${trend(sl)}` + (sh.length > 1 && sl.length > 1 ? (trend(sh) === 'sube' && trend(sl) === 'sube' ? ' → estructura alcista (HH/HL)' : trend(sh) === 'baja' && trend(sl) === 'baja' ? ' → estructura bajista (LH/LL)' : ' → estructura mixta/rango') : '');
+  const rows = bars.map((b, i) => `${i},${new Date(b[0] * 1000).toISOString().slice(5, 16).replace('T', ' ')},${f(b[1])},${f(b[2])},${f(b[3])},${f(b[4])},${b[5]}`).join('\n');
   return `Símbolo: ${s.label} · Temporalidad: ${s.tf}
-Último precio: ${f(last[4])} · Rango de las ${s.bars.length} últimas velas: ${f(lo)} – ${f(hi)}${s.change24 != null ? ` · Cambio 24h: ${s.change24.toFixed(2)}%` : ''}
-Indicadores activos (último valor): ${s.ind.map(i => `${i.name}=${i.values.map(v => (v == null ? 'na' : v)).join('/')}`).join('; ') || 'ninguno'}
-Últimas 60 velas (hora UTC,O,H,L,C,Vol):
+Último precio: ${f(last[4])} (vela #${bars.length - 1}) · Rango de las ${bars.length} velas: ${f(lo)} – ${f(hi)}${s.change24 != null ? ` · Cambio 24h: ${s.change24.toFixed(2)}%` : ''}
+Estadísticas calculadas: ATR(14)=${f(atr)} (${((atr / last[4]) * 100).toFixed(2)}%) · EMA20=${f(e20[e20.length - 1])} · EMA50=${f(e50[e50.length - 1])} · RSI(14)=${isNaN(r14) ? 'na' : r14.toFixed(1)} · Volumen última vela / media20 = ${vAvg ? (last[5] / vAvg).toFixed(2) : 'na'}×
+Estructura: ${struct}
+Pivotes (índice de vela): ${piv.slice(-14).join(' · ') || 'ninguno claro'}
+Indicadores activos en el gráfico (último valor): ${s.ind.map(i => `${i.name}=${i.values.map(v => (v == null ? 'na' : v)).join('/')}`).join('; ') || 'ninguno'}
+Velas (#índice,hora UTC,O,H,L,C,Vol):
 ${rows}${extra ? `\n\nPregunta del usuario: ${extra}` : ''}`;
 }
 
@@ -87,25 +127,40 @@ export function extractCode(text: string) {
 export function levelsOf(r: Result | null) {
   if (!r) return [];
   const out: { p: number; color: string; label: string }[] = [];
-  (r.resistance || []).slice(0, 3).forEach((p, i) => p && out.push({ p, color: '#f23645', label: `R${i + 1} IA` }));
-  (r.support || []).slice(0, 3).forEach((p, i) => p && out.push({ p, color: '#22ab94', label: `S${i + 1} IA` }));
-  if (r.entry) out.push({ p: r.entry, color: '#2962ff', label: 'Entrada IA' });
-  if (r.stop) out.push({ p: r.stop, color: '#ff9800', label: 'Stop IA' });
-  if (r.target) out.push({ p: r.target, color: '#e040fb', label: 'Objetivo IA' });
+  (r.resistance || []).slice(0, 2).forEach((p, i) => p && out.push({ p, color: '#f23645', label: `R${i + 1}` }));
+  (r.support || []).slice(0, 2).forEach((p, i) => p && out.push({ p, color: '#22ab94', label: `S${i + 1}` }));
   return out;
 }
 
-// ---- Vigilancia: solo avisar cuando la operación es clara ----
-export const WATCH_EXTRA = `\n\nMODO VIGILANCIA: sé muy exigente. Solo rellena entry, stop y target si hay una operación CLARA y con buena relación riesgo/beneficio (≥1.5) alineada con la tendencia; en cualquier otro caso pon bias "neutral" y entry, stop y target a null. confidence debe reflejar la calidad real del setup.`;
-export const WATCH_MIN_CONF = 70;
-export type Signal = { dir: 'long' | 'short'; entry: number; stop: number; target: number; rr: number };
-export function clearSignal(r: Result | null): Signal | null {
-  if (!r || !r.entry || !r.stop || !r.target) return null;
-  const dir = r.bias === 'alcista' ? 'long' : r.bias === 'bajista' ? 'short' : null;
-  if (!dir || (r.confidence ?? 0) < WATCH_MIN_CONF) return null;
-  const risk = dir === 'long' ? r.entry - r.stop : r.stop - r.entry;
-  const reward = dir === 'long' ? r.target - r.entry : r.entry - r.target;
-  if (risk <= 0 || reward <= 0) return null;
-  const rr = reward / risk;
-  return rr >= 1.5 ? { dir, entry: r.entry, stop: r.stop, target: r.target, rr } : null;
+// ---- Plan de operación: validación y dibujo ----
+export const MIN_PROB = 60;        // por debajo no se dibuja operación
+export const WATCH_MIN_PROB = 65;  // por debajo la vigilancia no avisa
+export const WATCH_EXTRA = `\n\nMODO VIGILANCIA: sé más exigente: solo avisa si la probabilidad calculada es ≥65% y hay confluencia clara. Si la operación es buena pero aún no toca entrar, márcala como "pendiente" con su trigger.`;
+export type Plan = { dir: 'long' | 'short'; entry: number; stop: number; tps: number[]; rr: number; prob: number; pending: boolean; trigger?: string };
+const num = (v: any): v is number => typeof v === 'number' && isFinite(v);
+export function planOf(r: Result | null, minProb = MIN_PROB): Plan | null {
+  if (!r) return null;
+  const tp1 = r.tp1 ?? r.target, tp2 = r.tp2 ?? r.tp1 ?? r.target, tp3 = r.tp3 ?? r.tp2 ?? r.tp1 ?? r.target;
+  if (!num(r.entry) || !num(r.stop) || !num(tp1) || !num(tp2) || !num(tp3)) return null;
+  const prob = r.probability ?? r.confidence ?? 0;
+  if (prob < minProb) return null;
+  const dir = tp1 > r.entry ? 'long' : 'short';
+  if ((r.bias === 'alcista' && dir !== 'long') || (r.bias === 'bajista' && dir !== 'short')) return null;
+  const sgn = dir === 'long' ? 1 : -1;
+  const risk = (r.entry - r.stop) * sgn, d1 = (tp1 - r.entry) * sgn, d2 = (tp2 - r.entry) * sgn, d3 = (tp3 - r.entry) * sgn;
+  if (risk <= 0 || d1 <= 0 || d2 < d1 || d3 < d2) return null;
+  const rr = d2 / risk;
+  return rr >= 1.5 ? { dir, entry: r.entry, stop: r.stop, tps: [tp1, tp2, tp3], rr, prob, pending: /pend|espera/i.test(r.status || ''), trigger: r.trigger } : null;
+}
+export const clearSignal = (r: Result | null) => planOf(r, WATCH_MIN_PROB);
+export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB) {
+  const plan = planOf(r, minProb);
+  const ok = (p?: Pt) => !!p && num(p.i) && num(p.p);
+  return {
+    type: 'drawAI', win, levels: levelsOf(r),
+    trend: (r?.trendlines || []).filter(t => ok(t.a) && ok(t.b)).slice(0, 2).map((t, k) => ({ ...t, color: k ? '#ffeb3b' : '#00e5ff' })),
+    fib: r?.fib && ok(r.fib.a) && ok(r.fib.b) ? r.fib : null,
+    zones: (r?.zones || []).filter(z => num(z.i) && num(z.hi) && num(z.lo)).slice(0, 2).map(z => ({ ...z, color: /ofert|supply|venta/i.test(z.kind || z.label || '') ? '#f23645' : '#22ab94' })),
+    plan: plan ? { entry: plan.entry, stop: plan.stop, tps: plan.tps, pending: plan.pending, tag: plan.pending ? `ESPERAR ${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}%` : `${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}% · ${plan.rr.toFixed(1)}R` } : null,
+  };
 }

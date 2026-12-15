@@ -1,9 +1,9 @@
 import { SCRIPT_HELP } from './scripts';
-import { KNOWLEDGE } from './knowledge';
+import { KNOWLEDGE_DEEP, KNOWLEDGE_LITE } from './knowledge';
 import { atrPct, ema, rsi } from './ta';
 
 export type Provider = 'anthropic' | 'openai' | 'gemini' | 'nvidia' | 'compat';
-export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number };
+export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number; deep?: boolean };
 export const AI_DEFAULTS: Record<Provider, { label: string; model: string; base?: string }> = {
   anthropic: { label: 'Claude (Anthropic)', model: 'claude-sonnet-5-5' },
   openai: { label: 'OpenAI', model: 'gpt-4o' },
@@ -29,7 +29,7 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   if (cfg.provider === 'anthropic') {
     r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model, max_tokens: maxTokens, ...(temp != null ? { temperature: temp } : {}), system, messages: msgs.map(m => ({ role: m.role, content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })) }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, ...(temp != null ? { temperature: temp } : {}), system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: msgs.map(m => ({ role: m.role, content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })) }),
     });
     j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
     return (j.content || []).map((c: any) => c.text || '').join('');
@@ -52,11 +52,11 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   return j.choices?.[0]?.message?.content || '';
 }
 
-export const SYSTEM_ANALYST = `Eres un trader profesional con 20 años de experiencia en cripto, forex, índices y acciones, y a la vez mentor: lees el gráfico como un institucional y lo cuentas con claridad. Recibes datos reales (velas OHLCV numeradas, estadísticas calculadas por la app, pivotes, indicadores y a veces la imagen del gráfico). Usa SOLO esos datos; no inventes precios ni velas.
-${KNOWLEDGE}
+const ANALYST_TPL = `Eres un trader profesional de élite con 25 años de experiencia en cripto, forex, índices, acciones y materias primas, y a la vez mentor y estudioso de la historia de los mercados: lees el gráfico como un institucional, dominas estructura, liquidez, Wyckoff, SMC, patrones, Fibonacci, Elliott, volumen, gestión del riesgo y psicología, y lo cuentas con claridad. Aplica TODO el conocimiento que sigue de forma rigurosa y consistente. Recibes datos reales (velas OHLCV numeradas, estadísticas calculadas por la app, pivotes, indicadores y a veces la imagen del gráfico). Usa SOLO esos datos; no inventes precios ni velas.
+__K__
 ═══ FORMATO DE RESPUESTA (obligatorio, en español) ═══
-Texto (máx. 260 palabras), con estos encabezados exactos en negrita:
-**Historia del gráfico:** 2-3 frases contando qué ha pasado y quién domina (compradores/vendedores/«dinero inteligente»), con la fase (acumulación, markup, distribución, markdown, rango).
+Texto (máx. 320 palabras), con estos encabezados exactos en negrita:
+**Historia del gráfico:** 2-3 frases contando qué ha pasado y quién domina (compradores/vendedores/«dinero inteligente»), con la fase (acumulación, markup, distribución, markdown, rango). Si el gráfico se parece a un episodio histórico o a un arquetipo conocido (spring de Wyckoff, techo parabólico, capitulación, squeeze...), añade en UNA línea la analogía histórica y qué suele pasar después.
 **Estructura y niveles:** tendencia, BOS/CHoCH, soportes/resistencias, liquidez.
 **Patrón y señales:** patrón o setup detectado, volumen, indicadores.
 **Plan:** SIEMPRE buscas la mejor operación posible; un trader profesional siempre tiene un plan. Indica estado ACTIVA (entrar ya) o PENDIENTE (esperar a que el precio llegue a la zona de entrada o a una confirmación: di exactamente qué debe ocurrir, p. ej. «retroceso a 0.618 con vela de rechazo» o «cierre por encima de X»), dirección, entrada, stop, TP1/TP2/TP3 y por qué. Solo respondes «Sin operación» si de verdad es INVIABLE (sin estructura legible, rango sin bordes claros, volatilidad muerta o probabilidad <60% incluso esperando la entrada ideal) y explicas por qué.
@@ -75,6 +75,9 @@ Después, SIN texto posterior, un bloque json exacto. Coordenadas: precios reale
 \`\`\`json
 {"bias":"alcista|bajista|neutral","confidence":0-100,"probability":0-100,"status":"activa|pendiente","trigger":"condición de entrada si es pendiente","setup":"nombre corto del setup","summary":"una frase","support":[precios],"resistance":[precios],"entry":precio_o_null,"stop":precio_o_null,"tp1":precio_o_null,"tp2":precio_o_null,"tp3":precio_o_null,"trendlines":[{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio},"label":"Tendencia alcista"}],"fib":{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio}},"zones":[{"i":n,"hi":precio,"lo":precio,"label":"Demanda"}]}
 \`\`\``;
+
+export const analystPrompt = (deep = true) => ANALYST_TPL.replace('__K__', () => (deep ? KNOWLEDGE_DEEP : KNOWLEDGE_LITE));
+export const SYSTEM_ANALYST = analystPrompt(true);
 
 export const SYSTEM_SCRIPT = `Eres experto en escribir indicadores y estrategias para el motor de scripts de la app Vela (JavaScript). Devuelve SOLO el código dentro de un bloque \`\`\`js, sin explicaciones.
 El código es el cuerpo de una función (sin function ni return). No uses librerías externas.

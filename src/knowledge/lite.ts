@@ -1,7 +1,7 @@
 // Conocimiento de trader profesional que se inyecta en el prompt del analista.
 // Está escrito como método reproducible para que el análisis sea consistente.
 
-export const KNOWLEDGE = `
+export const KNOWLEDGE_LITE = `
 ═══ 1. MÉTODO FIJO (sigue SIEMPRE este orden, sin saltarte pasos) ═══
 1) Contexto: tendencia dominante en el tramo completo y en el tramo reciente (¿mismo sentido o en conflicto?). Fase del mercado: tendencia, rango/consolidación, expansión de volatilidad, agotamiento.
 2) Estructura: máximos y mínimos (HH/HL = alcista, LH/LL = bajista). BOS (ruptura de estructura a favor) y CHoCH (cambio de carácter: primera ruptura en contra) con cierre de vela, no solo mecha.

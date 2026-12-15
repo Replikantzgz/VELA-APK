@@ -13,7 +13,7 @@ import * as SecureStore from 'expo-secure-store';
 import { AIModal, ChatItem } from './src/AIModal';
 import { BacktestModal, IndicatorsSheet, ParamsModal, ScriptEditor } from './src/IndicatorUI';
 import { MarketScreen } from './src/Market';
-import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, windowOf } from './src/ai';
+import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, analystPrompt, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, windowOf } from './src/ai';
 import { ensureNotifications, notify } from './src/notify';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
@@ -252,7 +252,7 @@ function Main() {
       const withImg = cfg.withImage && !question;
       const snap = await getSnapshot(withImg); snap.change24 = quotes[cur.id]?.change;
       const hist: Msg[] = chat.slice(-4).map(m => ({ role: m.role, text: m.text }));
-      const raw = await askAI(cfg, SYSTEM_ANALYST, [...hist, { role: 'user', text: describeSnapshot(snap, question), image: withImg ? snap.image : null }], 3200, 0.2);
+      const raw = await askAI(cfg, analystPrompt(ai.deep !== false), [...hist, { role: 'user', text: describeSnapshot(snap, question), image: withImg ? snap.image : null }], 3200, 0.2);
       const { clean, result } = parseResult(raw);
       if (!question && result) send(drawPayload(result, windowOf(snap)));
       setChat(c => [...c, { role: 'user', text: question || (silent ? 'Análisis automático al cerrar vela' : 'Analiza el gráfico'), time: Date.now() }, { role: 'assistant', text: clean, result, time: Date.now() }]);
@@ -266,7 +266,7 @@ function Main() {
     watchBusy.current = true;
     try {
       const snap = await getSnapshot(cfg.withImage); snap.change24 = quotes[cur.id]?.change;
-      const raw = await askAI(cfg, SYSTEM_ANALYST + WATCH_EXTRA, [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }], 3200, 0.1);
+      const raw = await askAI(cfg, analystPrompt(ai.deep !== false) + WATCH_EXTRA, [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }], 3200, 0.1);
       const { clean, result } = parseResult(raw);
       setWatchAt(Date.now());
       const sig = clearSignal(result);
@@ -683,6 +683,8 @@ function SettingsScreen({ ai, setAi, aiKey, setAiKey, tdKey, setTdKey, updSrc, s
         {ai.provider === 'compat' && <TextInput value={ai.baseUrl} onChangeText={t => setAi({ ...ai, baseUrl: t.trim() })} placeholder="URL base (https://…/v1)" placeholderTextColor={C.muted} style={st.input} autoCapitalize="none" autoCorrect={false} />}
         <TextInput value={aiKey} onChangeText={setAiKey} placeholder="API key" placeholderTextColor={C.muted} style={st.input} autoCapitalize="none" autoCorrect={false} secureTextEntry />
         <Pressable style={[st.row, { paddingHorizontal: 0 }]} onPress={() => setAi({ ...ai, withImage: !ai.withImage })}><Text style={[st.rowTxt, { flex: 1 }]}>Enviar imagen del gráfico (visión)</Text><Icon name={ai.withImage ? 'checkbox-marked' : 'checkbox-blank-outline'} size={22} color={ai.withImage ? C.accent : C.muted} /></Pressable>
+        <Pressable style={[st.row, { paddingHorizontal: 0 }]} onPress={() => setAi({ ...ai, deep: ai.deep === false })}><Text style={[st.rowTxt, { flex: 1 }]}>Modo experto (conocimiento completo de trader)</Text><Icon name={ai.deep !== false ? 'checkbox-marked' : 'checkbox-blank-outline'} size={22} color={ai.deep !== false ? C.accent : C.muted} /></Pressable>
+        {ai.deep !== false && <Text style={st.small}>Envía a la IA una enciclopedia de trading (~25.000 tokens por análisis). Máxima calidad y consistencia; si tu modelo tiene poco contexto (8k-32k) o quieres gastar menos, desactívalo.</Text>}
         <Pressable style={[st.row, { paddingHorizontal: 0 }]} onPress={() => setAi({ ...ai, auto: !ai.auto })}><Text style={[st.rowTxt, { flex: 1 }]}>Análisis automático al cerrar vela</Text><Icon name={ai.auto ? 'checkbox-marked' : 'checkbox-blank-outline'} size={22} color={ai.auto ? C.accent : C.muted} /></Pressable>
         {ai.auto && <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={[st.small, { flex: 1 }]}>Como mucho una vez cada (minutos)</Text><TextInput value={String(ai.autoMins)} onChangeText={t => setAi({ ...ai, autoMins: Math.max(1, parseInt(t, 10) || 15) })} keyboardType="number-pad" style={[st.input, { width: 80, marginVertical: 0, textAlign: 'right' }]} /></View>}
       </View>

@@ -127,6 +127,7 @@ function Main() {
   const [initTick, setInitTick] = useState(0);
   const stratBusy = useRef(false);
   const lastStrat = useRef(0);
+  const stratAbort = useRef<AbortController | null>(null);
   const lastStratSig = useRef('');
   const runStrategyRef = useRef<() => void>(() => {});
   // Actualiza las estrategias precargadas de versiones anteriores si el usuario no las ha tocado.
@@ -338,10 +339,11 @@ function Main() {
     if (!stratOn.on || !s || stratBusy.current) return;
     if (!aiKey) { setStratRes({ result: null, plan: null, text: '', time: Date.now(), error: 'Falta la API key de la IA (Ajustes → IA).' }); return; }
     stratBusy.current = true; setStratBusyUi(true); lastStrat.current = Date.now();
+    const ac = new AbortController(); stratAbort.current = ac;
     const symId = cur.id, ivNow = iv;
     try {
       const snap = await getSnapshot(cfg.withImage, 700); snap.change24 = quotes[cur.id]?.change;
-      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap, undefined, true), image: cfg.withImage ? snap.image : null }], 3600, 0.1);
+      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap, undefined, true), image: cfg.withImage ? snap.image : null }], 3600, 0.1, ac.signal);
       if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
       const { clean, result } = parseResult(raw);
       const plan = planOf(result, 0, 1);
@@ -356,7 +358,7 @@ function Main() {
           notify(`${cur.symbol} · ${s.name}: ${plan.pending ? 'PENDIENTE ' : ''}${plan.dir === 'long' ? 'COMPRA' : 'VENTA'}`, `${plan.pending && plan.trigger ? plan.trigger + ' · ' : ''}Entrada ${f(plan.entry)} · Stop ${f(plan.stop)} · TP1 ${f(plan.tps[0])} · TP2 ${f(plan.tps[1])} · TP3 ${f(plan.tps[2])}`);
         }
       } else lastStratSig.current = '';
-    } catch (e: any) { setStratRes(r => ({ result: r?.result ?? null, plan: r?.plan ?? null, text: r?.text ?? '', time: Date.now(), error: e.message })); }
+    } catch (e: any) { if (e.message === 'Cancelado.') { showToast('Análisis cancelado', C.muted); return; } setStratRes(r => ({ result: r?.result ?? null, plan: r?.plan ?? null, text: r?.text ?? '', time: Date.now(), error: e.message })); }
     finally { stratBusy.current = false; setStratBusyUi(false); }
   };
   runStrategyRef.current = runStrategy;
@@ -473,7 +475,7 @@ function Main() {
               javaScriptEnabled scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false}
               onContentProcessDidTerminate={() => { setReady(false); web.current?.reload(); }} />
             {stratOn.on
-              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} detail={stratDetail} onDetail={toggleDetail} onRefresh={() => runStrategyRef.current()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
+              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} detail={stratDetail} onDetail={toggleDetail} onRefresh={() => runStrategyRef.current()} onCancel={() => stratAbort.current?.abort()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
               : <StrategyPill name={strategies.find(x => x.id === stratOn.id)?.name || strategies[0]?.name || ''} onOn={stratToggleOn} onOpen={() => setStratOpen(true)} />}
             {toast && <Pressable style={[st.toast, { backgroundColor: toast.color }]} onPress={() => { setToast(null); setAiOpen(toast.text.startsWith('IA')); }}><Text style={st.toastTxt}>{toast.text}</Text></Pressable>}
             {rp.on && (

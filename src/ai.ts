@@ -25,14 +25,26 @@ export type Result = { marks?: Mark[]; checks?: Check[]; bias?: string; confiden
 
 const b64 = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
 
-export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxTokens = 1800, temp?: number): Promise<string> {
+export const AI_TIMEOUT_MS = 150000;
+export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxTokens = 1800, temp?: number, signal?: AbortSignal): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort);
+  try { return await askAIInner(cfg, system, msgs, maxTokens, temp, ctrl.signal); }
+  catch (e: any) {
+    if (e?.name === 'AbortError' || /abort/i.test(e?.message || '')) throw new Error(signal?.aborted ? 'Cancelado.' : `La IA tardó más de ${AI_TIMEOUT_MS / 1000} s en responder. Reintenta, o prueba un modelo más rápido (Ajustes → IA).`);
+    throw e;
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
+}
+async function askAIInner(cfg: AIConfig, system: string, msgs: Msg[], maxTokens: number, temp: number | undefined, sig: AbortSignal): Promise<string> {
   if (!cfg.key) throw new Error('Falta la API key de la IA (Ajustes → IA).');
   const model = cfg.model || AI_DEFAULTS[cfg.provider].model;
   if (!model) throw new Error('Indica el modelo en Ajustes → IA.');
   let r: Response, j: any;
   if (cfg.provider === 'anthropic') {
     r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
+      signal: sig, method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model, max_tokens: maxTokens, ...(temp != null ? { temperature: temp } : {}), system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: msgs.map(m => ({ role: m.role, content: [...(m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64(m.image) } }] : []), { type: 'text', text: m.text }] })) }),
     });
     j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);
@@ -40,7 +52,7 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   }
   if (cfg.provider === 'gemini') {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      signal: sig, method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, generationConfig: { maxOutputTokens: maxTokens, ...(temp != null ? { temperature: temp } : {}) },
         contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }, ...(m.image ? [{ inline_data: { mime_type: 'image/jpeg', data: b64(m.image) } }] : [])] })) }),
     });
@@ -49,7 +61,7 @@ export async function askAI(cfg: AIConfig, system: string, msgs: Msg[], maxToken
   }
   const base = (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : cfg.provider === 'nvidia' ? AI_DEFAULTS.nvidia.base! : cfg.baseUrl || AI_DEFAULTS.compat.base!).replace(/\/$/, '');
   r = await fetch(`${base}/chat/completions`, {
-    method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${cfg.key}` },
+    signal: sig, method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${cfg.key}` },
     body: JSON.stringify({ model, ...(cfg.provider === 'nvidia' ? { max_tokens: maxTokens, temperature: temp ?? 0.6, seed: 42, chat_template_kwargs: { enable_thinking: false } } : cfg.provider === 'compat' && temp != null ? { temperature: temp } : {}), messages: [{ role: 'system', content: system }, ...msgs.map(m => ({ role: m.role, content: m.image ? [{ type: 'text', text: m.text }, { type: 'image_url', image_url: { url: m.image } }] : m.text }))] }),
   });
   j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || `Error ${r.status}`);

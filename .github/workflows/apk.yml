@@ -23,7 +23,14 @@ jobs:
       - run: cp android/app/build/outputs/apk/release/app-release.apk Vela.apk
       - uses: actions/upload-artifact@v4
         with: { name: Vela-apk, path: Vela.apk }
+      - name: Leer versión
+        id: ver
+        run: echo "v=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
       - name: Publicar release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
-        with: { files: Vela.apk }
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: Vela ${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          files: Vela.apk

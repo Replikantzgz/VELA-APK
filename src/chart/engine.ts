@@ -224,7 +224,7 @@ function drawOne(d, sel) {
   else if (d.k === 'trend') seg(a.x, a.y, b.x, b.y);
   else if (d.k === 'arrow') { seg(a.x, a.y, b.x, b.y); const ang = Math.atan2(b.y - a.y, b.x - a.x); ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - 12 * Math.cos(ang - .4), b.y - 12 * Math.sin(ang - .4)); ctx.lineTo(b.x - 12 * Math.cos(ang + .4), b.y - 12 * Math.sin(ang + .4)); ctx.closePath(); ctx.fill(); }
   else if (d.k === 'ray' || d.k === 'ext') { const dx = b.x - a.x, dy = b.y - a.y; const k = 1e4; seg(d.k === 'ext' ? a.x - dx * k : a.x, d.k === 'ext' ? a.y - dy * k : a.y, a.x + dx * k, a.y + dy * k); if (d.label) ctx.fillText(d.label, Math.min(b.x + 4, W - 90), b.y - 6); }
-  else if (d.k === 'rect') { ctx.globalAlpha = d.alpha || .15; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.globalAlpha = 1; ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); if (d.label) { ctx.fillStyle = d.color || '#9c27b0'; ctx.fillText(d.label, Math.min(a.x, b.x) + 4, Math.min(a.y, b.y) + 12); } }
+  else if (d.k === 'rect') { ctx.globalAlpha = d.alpha || .15; ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); ctx.globalAlpha = 1; ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y); if (d.label) { ctx.fillStyle = d.color || '#9c27b0'; ctx.font = 'bold 11px -apple-system,Roboto,sans-serif'; ctx.fillText(d.label, Math.max(4, Math.min(a.x, b.x) + 4), Math.min(a.y, b.y) + 13); } }
   else if (d.k === 'fib') { const x1 = Math.min(a.x, b.x);
     if (d.lv) { const pp = lv => d.b.p + (d.a.p - d.b.p) * lv; const g1 = main.priceToCoordinate(pp(0.618)), g2 = main.priceToCoordinate(pp(0.65));
       if (g1 != null && g2 != null) { ctx.fillStyle = 'rgba(255,193,7,.22)'; ctx.fillRect(x1, Math.min(g1, g2), W - x1, Math.abs(g2 - g1)); } }
@@ -364,6 +364,7 @@ window.cmd = m => {
     else if (m.type === 'drawAI') { drawings = drawings.filter(d => !d.ai); const n = bars.length; if (n < 2) return; const base = n - (m.win || n); const T = i => l2t(base + Math.round(i));
       (m.levels || []).forEach(l => drawings.push({ k: 'hline', a: { t: bars[n - 1].time, p: l.p }, color: l.color || '#ff9800', label: l.label || '', ai: true }));
       (m.zones || []).forEach(z => drawings.push({ k: 'rect', a: { t: T(z.i), p: z.hi }, b: { t: l2t(n - 1 + 30), p: z.lo }, color: z.color || '#9c27b0', alpha: .18, label: z.label || '', ai: true }));
+      (m.marks || []).forEach(k => { if (k.p2 != null) drawings.push({ k: 'rect', a: { t: T(k.i || 0), p: Math.max(k.p, k.p2) }, b: { t: l2t(n - 1 + 30), p: Math.min(k.p, k.p2) }, color: k.color, alpha: .2, label: k.label, ai: true }); else drawings.push({ k: 'hline', a: { t: bars[n - 1].time, p: k.p }, color: k.color, label: k.label, ai: true }); });
       (m.trend || []).forEach(t => drawings.push({ k: 'ray', a: { t: T(t.a.i), p: t.a.p }, b: { t: T(t.b.i), p: t.b.p }, color: t.color || '#ffeb3b', label: t.label || '', ai: true }));
       if (m.fib) drawings.push({ k: 'fib', a: { t: T(m.fib.a.i), p: m.fib.a.p }, b: { t: T(m.fib.b.i), p: m.fib.b.p }, lv: [0, 0.382, 0.5, 0.618, 0.786, 1], color: '#ffc107', ai: true });
       if (m.plan) drawings.push({ k: 'plan', a: { t: bars[n - 1].time, p: m.plan.entry }, stop: m.plan.stop, tps: m.plan.tps, tag: m.plan.tag || '', pending: !!m.plan.pending, len: 44, color: '#22ab94', ai: true });

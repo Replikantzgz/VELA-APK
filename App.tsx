@@ -16,6 +16,7 @@ import { MarketScreen } from './src/Market';
 import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, analystPrompt, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, planOf, windowOf } from './src/ai';
 import { ensureNotifications, notify } from './src/notify';
 import { Strategy } from './src/strategy';
+import { DEFAULT_STRATEGIES } from './src/strategyDefaults';
 import { StrategyModal, StrategyPanel, StrategyPill, StratRes } from './src/StrategyUI';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
@@ -114,7 +115,7 @@ function Main() {
   const watchBusy = useRef(false);
   const lastSig = useRef<{ dir: string; entry: number; t: number } | null>(null);
   const runWatchRef = useRef<() => void>(() => {});
-  const [strategies, setStrategies] = usePersist<Strategy[]>('strategies', []);
+  const [strategies, setStrategies] = usePersist<Strategy[]>('strategies', DEFAULT_STRATEGIES);
   const [stratOn, setStratOn] = usePersist<{ on: boolean; id: string }>('stratOn', { on: false, id: '' });
   const [stratOpen, setStratOpen] = useState(false);
   const [stratRes, setStratRes] = useState<StratRes | null>(null);
@@ -255,8 +256,8 @@ function Main() {
     else if (m.type === 'error') console.warn('chart', m.message);
   };
 
-  const getSnapshot = (image: boolean) => new Promise<Snapshot>((res, rej) => {
-    const id = uid(); snapRes.current[id] = res; send({ type: 'snapshot', reqId: id, count: 150, image });
+  const getSnapshot = (image: boolean, count = 150) => new Promise<Snapshot>((res, rej) => {
+    const id = uid(); snapRes.current[id] = res; send({ type: 'snapshot', reqId: id, count, image });
     setTimeout(() => { if (snapRes.current[id]) { delete snapRes.current[id]; rej(new Error('El gráfico no respondió.')); } }, 9000);
   });
   const cfg: AIConfig = { ...ai, key: aiKey };
@@ -320,8 +321,8 @@ function Main() {
     stratBusy.current = true; setStratBusyUi(true); lastStrat.current = Date.now();
     const symId = cur.id, ivNow = iv;
     try {
-      const snap = await getSnapshot(cfg.withImage); snap.change24 = quotes[cur.id]?.change;
-      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }], 3600, 0.1);
+      const snap = await getSnapshot(cfg.withImage, 700); snap.change24 = quotes[cur.id]?.change;
+      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap, undefined, true), image: cfg.withImage ? snap.image : null }], 3600, 0.1);
       if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
       const { clean, result } = parseResult(raw);
       const plan = planOf(result, 0, 1);

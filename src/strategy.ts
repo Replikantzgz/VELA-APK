@@ -81,5 +81,8 @@ Cómo debes actuar:
 5) La dirección, el stop y los objetivos son los que defina la estrategia. Si no define alguno, calcúlalo con tus reglas (módulo K3) y dilo. Aunque la estrategia no coincida con tus preferencias, ejecútala con rigor profesional y avisa en "Riesgos" de cualquier debilidad que veas.
 6) probability: calcula con la rúbrica y dila con honestidad (no superes 55 si faltan condiciones obligatorias). En este modo, cuando la estrategia se cumple o está pendiente, SIEMPRE das entry, stop, tp1, tp2 y tp3 aunque la probabilidad sea inferior a 60: el usuario quiere ver la operación de SU estrategia.
 7) En el texto, el apartado «Plan» debe indicar el estado respecto a la estrategia (ACTIVA / PENDIENTE / NO CUMPLE).
-8) Añade al json el campo "checks": lista de {"t":"condición breve","ok":true|false} con las condiciones que has evaluado.`;
+8) Añade al json el campo "checks": lista de {"t":"condición breve","ok":true|false} con las condiciones que has evaluado.
+9) Añade al json el campo "marks": lista (máx. 14) de TODAS las zonas y líneas que la estrategia pide marcar, con el nombre EXACTO que ella usa. Una línea = {"label":"Prime Zone","p":precio}; una zona = {"label":"Order Block","p":precio_alto,"p2":precio_bajo,"i":vela_de_inicio_opcional}. Dibuja SIEMPRE estas marcas aunque no haya operación: el usuario quiere ver el mapa de la estrategia sobre el gráfico. Calcula cada precio con los datos reales; si no puedes determinar una marca, omítela y dilo en el resumen.
+10) Si el mensaje incluye «DATOS CALCULADOS POR LA APP», esos valores son exactos (Ichimoku, rango asiático, perfil de volumen, velas 4H/1D/1W/1M, CRT, FVG, desplazamientos, ZigZag, liquidez): úsalos tal cual en vez de estimarlos. Puedes usar hasta 4 trendlines si la estrategia lo requiere (figuras, líneas de tendencia).
+Ejemplo del formato de marks: "marks":[{"label":"Asian High","p":108.84},{"label":"Asian Low","p":105.62},{"label":"FVG","p":107.9,"p2":107.6,"i":94}]`;
 }

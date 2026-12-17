@@ -2,6 +2,7 @@ import { SCRIPT_HELP } from './scripts';
 import { KNOWLEDGE_DEEP, KNOWLEDGE_LITE } from './knowledge';
 import { atrPct, ema, rsi } from './ta';
 import { Strategy, strategyBlock } from './strategy';
+import { auxBlock } from './aux';
 
 export type Provider = 'anthropic' | 'openai' | 'gemini' | 'nvidia' | 'compat';
 export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number; deep?: boolean };
@@ -18,7 +19,8 @@ export type Msg = { role: 'user' | 'assistant'; text: string; image?: string | n
 export type Snapshot = { bars: number[][]; ind: { name: string; values: (number | null)[] }[]; image?: string | null; label: string; tf: string; decimals: number; change24?: number };
 export type Pt = { i: number; p: number };
 export type Check = { t: string; ok: boolean };
-export type Result = { checks?: Check[]; bias?: string; confidence?: number; probability?: number; status?: string; trigger?: string; setup?: string; story?: string; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number; tp1?: number; tp2?: number; tp3?: number;
+export type Mark = { label: string; p: number; p2?: number; i?: number };
+export type Result = { marks?: Mark[]; checks?: Check[]; bias?: string; confidence?: number; probability?: number; status?: string; trigger?: string; setup?: string; story?: string; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number; tp1?: number; tp2?: number; tp3?: number;
   trendlines?: { a: Pt; b: Pt; label?: string }[]; fib?: { a: Pt; b: Pt } | null; zones?: { i: number; hi: number; lo: number; label?: string; kind?: string }[] };
 
 const b64 = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
@@ -88,7 +90,7 @@ Reglas: las series son arrays con un valor por vela (pueden tener null al inicio
 
 export const WIN = 120;
 export const windowOf = (s: Snapshot) => Math.min(WIN, s.bars.length);
-export function describeSnapshot(s: Snapshot, extra?: string) {
+export function describeSnapshot(s: Snapshot, extra?: string, withAux = false) {
   const d = s.decimals, f = (v: number | null | undefined) => (v == null || isNaN(v as number) ? 'na' : Number(v).toFixed(d));
   const all = s.bars, w = windowOf(s), bars = all.slice(-w);
   const last = bars[bars.length - 1];
@@ -115,7 +117,7 @@ Estructura: ${struct}
 Pivotes (índice de vela): ${piv.slice(-14).join(' · ') || 'ninguno claro'}
 Indicadores activos en el gráfico (último valor): ${s.ind.map(i => `${i.name}=${i.values.map(v => (v == null ? 'na' : v)).join('/')}`).join('; ') || 'ninguno'}
 Velas (#índice,hora UTC,O,H,L,C,Vol):
-${rows}${extra ? `\n\nPregunta del usuario: ${extra}` : ''}`;
+${rows}${withAux ? '\n\n' + auxBlock(all, bars.length, d) : ''}${extra ? `\n\nPregunta del usuario: ${extra}` : ''}`;
 }
 
 export function parseResult(text: string): { clean: string; result: Result | null } {
@@ -158,12 +160,31 @@ export function planOf(r: Result | null, minProb = MIN_PROB, minRR = 1.5): Plan 
   return rr >= minRR ? { dir, entry: r.entry, stop: r.stop, tps: [tp1, tp2, tp3], rr, prob, pending: /pend|espera/i.test(r.status || ''), trigger: r.trigger } : null;
 }
 export const clearSignal = (r: Result | null) => planOf(r, WATCH_MIN_PROB);
+// Color según el nombre que da la estrategia a cada zona o línea.
+export function markColor(label: string) {
+  const l = label.toLowerCase();
+  if (/golden|dorad/.test(l)) return '#ffc107';
+  if (/prime/.test(l)) return '#ff9800';
+  if (/\bft\b|tp\s?\d|objetivo|target/.test(l)) return '#2ee6a8';
+  if (/stop|sl\b|last zone|last|invalid/.test(l)) return '#f23645';
+  if (/techo|crt high|asian high|asia high|\bvah\b|resist|oferta|szw|szm|\bsz\b|\brs\b|máximo|maximo/.test(l)) return '#f23645';
+  if (/base|crt low|asian low|asia low|\bval\b|sopor|demanda|bzw|bzm|\bbz\b|\brb\b|mínimo|minimo/.test(l)) return '#22ab94';
+  if (/poc/.test(l)) return '#ffeb3b';
+  if (/liquid|eqh|eql|sweep|barrido/.test(l)) return '#e040fb';
+  if (/fvg|imbalance|order block|\bob\b|mss|choch|bos/.test(l)) return '#9c6bff';
+  if (/entry|entrada|compra|venta/.test(l)) return '#e0e3eb';
+  if (/tenkan/.test(l)) return '#2962ff';
+  if (/kijun/.test(l)) return '#ef5350';
+  if (/senkou|nube|cloud/.test(l)) return '#80cbc4';
+  return '#00bcd4';
+}
 export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5) {
   const plan = planOf(r, minProb, minRR);
   const ok = (p?: Pt) => !!p && num(p.i) && num(p.p);
   return {
     type: 'drawAI', win, levels: levelsOf(r),
-    trend: (r?.trendlines || []).filter(t => ok(t.a) && ok(t.b)).slice(0, 2).map((t, k) => ({ ...t, color: k ? '#ffeb3b' : '#00e5ff' })),
+    trend: (r?.trendlines || []).filter(t => ok(t.a) && ok(t.b)).slice(0, 4).map((t, k) => ({ ...t, color: ['#00e5ff', '#ffeb3b', '#e040fb', '#ff9800'][k % 4] })),
+    marks: (r?.marks || []).filter(m => !!m && typeof m.label === 'string' && num(m.p)).slice(0, 14).map(m => ({ ...m, color: markColor(m.label) })),
     fib: r?.fib && ok(r.fib.a) && ok(r.fib.b) ? r.fib : null,
     zones: (r?.zones || []).filter(z => num(z.i) && num(z.hi) && num(z.lo)).slice(0, 2).map(z => ({ ...z, color: /ofert|supply|venta/i.test(z.kind || z.label || '') ? '#f23645' : '#22ab94' })),
     plan: plan ? { entry: plan.entry, stop: plan.stop, tps: plan.tps, pending: plan.pending, tag: plan.pending ? `ESPERAR ${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}%` : `${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}% · ${plan.rr.toFixed(1)}R` } : null,

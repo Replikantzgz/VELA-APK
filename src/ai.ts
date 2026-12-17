@@ -178,8 +178,10 @@ export function markColor(label: string) {
   if (/senkou|nube|cloud/.test(l)) return '#80cbc4';
   return '#00bcd4';
 }
-export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5) {
+const planPayload = (plan: Plan) => ({ entry: plan.entry, stop: plan.stop, tps: plan.tps, pending: plan.pending, tag: plan.pending ? `ESPERAR ${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}%` : `${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}% · ${plan.rr.toFixed(1)}R` });
+export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5, detail = true) {
   const plan = planOf(r, minProb, minRR);
+  if (!detail) return { type: 'drawAI', win, levels: [], trend: [], marks: [], fib: null, zones: [], plan: plan ? planPayload(plan) : null };
   const ok = (p?: Pt) => !!p && num(p.i) && num(p.p);
   return {
     type: 'drawAI', win, levels: levelsOf(r),
@@ -187,6 +189,6 @@ export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, m
     marks: (r?.marks || []).filter(m => !!m && typeof m.label === 'string' && num(m.p)).slice(0, 14).map(m => ({ ...m, color: markColor(m.label) })),
     fib: r?.fib && ok(r.fib.a) && ok(r.fib.b) ? r.fib : null,
     zones: (r?.zones || []).filter(z => num(z.i) && num(z.hi) && num(z.lo)).slice(0, 2).map(z => ({ ...z, color: /ofert|supply|venta/i.test(z.kind || z.label || '') ? '#f23645' : '#22ab94' })),
-    plan: plan ? { entry: plan.entry, stop: plan.stop, tps: plan.tps, pending: plan.pending, tag: plan.pending ? `ESPERAR ${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}%` : `${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}% · ${plan.rr.toFixed(1)}R` } : null,
+    plan: plan ? planPayload(plan) : null,
   };
 }

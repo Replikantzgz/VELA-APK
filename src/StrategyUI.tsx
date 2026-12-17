@@ -5,7 +5,7 @@ import { C, HBtn, Icon, st, uid } from './ui';
 import { Plan, Result } from './ai';
 import { STRATEGY_TEMPLATES, Strategy } from './strategy';
 
-export type StratRes = { result: Result | null; plan: Plan | null; text: string; time: number; symId?: string; iv?: string; error?: string };
+export type StratRes = { result: Result | null; plan: Plan | null; text: string; time: number; symId?: string; iv?: string; error?: string; win?: number };
 
 // ---------------- Creador de estrategias ----------------
 export function StrategyModal({ visible, onClose, strategies, activeId, isOn, onSave, onDelete, onActivate, onToCode, codeBusy }: {
@@ -98,13 +98,13 @@ export function StrategyPill({ name, onOn, onOpen }: { name: string; onOn: () =>
 }
 
 // ---------------- Panel sobre el gráfico (encendido) ----------------
-export function StrategyPanel({ name, busy, res, fmt, onRefresh, onEdit, onOff }: {
-  name: string; busy: boolean; res: StratRes | null; fmt: (n: number) => string; onRefresh: () => void; onEdit: () => void; onOff: () => void;
+export function StrategyPanel({ name, busy, res, fmt, onRefresh, onEdit, onOff, detail, onDetail }: {
+  name: string; busy: boolean; res: StratRes | null; fmt: (n: number) => string; onRefresh: () => void; onEdit: () => void; onOff: () => void; detail: boolean; onDetail: () => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const r = res?.result, plan = res?.plan;
   const pending = !!plan?.pending;
-  const status = busy && !res ? 'ANALIZANDO…' : res?.error ? 'ERROR' : plan ? (pending ? 'PENDIENTE' : plan.dir === 'long' ? 'COMPRA ACTIVA' : 'VENTA ACTIVA') : 'SIN SEÑAL';
+  const status = busy && !res ? 'ANALIZANDO…' : res?.error ? 'ERROR' : !res ? 'SIN ANÁLISIS · pulsa ↻' : plan ? (pending ? 'PENDIENTE' : plan.dir === 'long' ? 'COMPRA ACTIVA' : 'VENTA ACTIVA') : 'SIN SEÑAL';
   const color = res?.error ? C.down : plan ? (pending ? '#ff9800' : plan.dir === 'long' ? C.up : C.down) : C.muted;
   const hhmm = res ? new Date(res.time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
   const Lvl = ({ k, v, c }: { k: string; v: number; c: string }) => (
@@ -121,6 +121,7 @@ export function StrategyPanel({ name, busy, res, fmt, onRefresh, onEdit, onOff }
           <Text style={{ color: C.muted, fontSize: 10 }} numberOfLines={1}>{name}{hhmm ? ` · ${hhmm}` : ''}</Text>
         </View>
         {busy ? <ActivityIndicator color={C.accent} style={{ marginHorizontal: 8 }} /> : <HBtn icon="refresh" onPress={onRefresh} />}
+        <HBtn icon={detail ? 'eye' : 'eye-off-outline'} onPress={onDetail} />
         <HBtn icon="pencil" onPress={onEdit} />
         <HBtn icon={open ? 'chevron-down' : 'chevron-up'} onPress={() => setOpen(!open)} />
         <HBtn icon="power" color={C.down} onPress={onOff} />

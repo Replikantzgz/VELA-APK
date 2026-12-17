@@ -119,6 +119,9 @@ function Main() {
   const [stratOn, setStratOn] = usePersist<{ on: boolean; id: string }>('stratOn', { on: false, id: '' });
   const [stratOpen, setStratOpen] = useState(false);
   const [stratRes, setStratRes] = useState<StratRes | null>(null);
+  const [stratCache, setStratCache, cacheLoaded] = usePersist<Record<string, StratRes>>('stratCache', {});
+  const [stratDetail, setStratDetail] = usePersist<boolean>('stratDetail', false);
+  const stratKey = (id = stratOn.id) => `${cur.id}|${iv}|${id}`;
   const [stratBusyUi, setStratBusyUi] = useState(false);
   const [codeBusy, setCodeBusy] = useState(false);
   const [initTick, setInitTick] = useState(0);
@@ -342,8 +345,9 @@ function Main() {
       if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
       const { clean, result } = parseResult(raw);
       const plan = planOf(result, 0, 1);
-      setStratRes({ result, plan, text: clean, time: Date.now(), symId, iv: ivNow });
-      send(drawPayload(result, windowOf(snap), 0, 1));
+      setStratRes({ result, plan, text: clean, time: Date.now(), symId, iv: ivNow, win: windowOf(snap) });
+      send(drawPayload(result, windowOf(snap), 0, 1, stratDetail));
+      setStratCache(c => { const k = `${symId}|${ivNow}|${s.id}`; const n = { ...c, [k]: { result, plan, text: clean, time: Date.now(), symId, iv: ivNow, win: windowOf(snap) } }; const ks = Object.keys(n); if (ks.length > 30) delete n[ks[0]]; return n; });
       if (plan) {
         const sig = `${plan.dir}|${plan.pending}|${Math.round(plan.entry * 1000)}`;
         if (sig !== lastStratSig.current) {
@@ -356,17 +360,26 @@ function Main() {
     finally { stratBusy.current = false; setStratBusyUi(false); }
   };
   runStrategyRef.current = runStrategy;
+  // Al entrar o cambiar de activo/temporalidad NO se recalcula: se recupera el último análisis guardado.
+  const drawStrat = (r: StratRes, detail: boolean) => {
+    if (!r.result) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - r.time) / 1000 / intervalSecs(iv)));
+    send(drawPayload(r.result, (r.win || 120) + elapsed, 0, 1, detail));
+  };
   useEffect(() => {
-    if (!stratOn.on) return;
-    setStratRes(null);
-    const t = setTimeout(() => runStrategyRef.current(), 1500);
+    if (!stratOn.on || !cacheLoaded) return;
+    const hit = stratCache[stratKey()];
+    const t = setTimeout(() => {
+      if (hit) { setStratRes(hit); drawStrat(hit, stratDetail); } else { setStratRes(null); send({ type: 'clearAI' }); }
+    }, 1200);
     return () => clearTimeout(t);
-  }, [initTick, stratOn.on, stratOn.id]); // eslint-disable-line
+  }, [initTick, stratOn.on, stratOn.id, cacheLoaded]); // eslint-disable-line
+  const toggleDetail = () => { const d = !stratDetail; setStratDetail(d); if (stratRes) drawStrat(stratRes, d); };
   const activateStrategy = (s: Strategy) => {
     const again = stratOn.on && stratOn.id === s.id;
     setStratOn({ on: true, id: s.id }); setStratOpen(false); setTab('chart');
     if (!aiKey) Alert.alert('IA', 'Configura tu API key en Ajustes → IA para que la estrategia pueda analizar el gráfico.');
-    if (again) { setStratRes(null); setTimeout(() => runStrategyRef.current(), 150); }
+    if (!stratCache[stratKey(s.id)] || again) setTimeout(() => runStrategyRef.current(), 200);
   };
   const stratToggleOn = () => { const s = strategies.find(x => x.id === stratOn.id) || strategies[0]; if (!s) setStratOpen(true); else activateStrategy(s); };
   const stratOff = () => { setStratOn({ ...stratOn, on: false }); setStratRes(null); lastStratSig.current = ''; send({ type: 'clearAI' }); showToast('Estrategia desactivada', C.muted); };
@@ -382,7 +395,6 @@ function Main() {
     } catch (e: any) { Alert.alert('IA', e.message); } finally { setCodeBusy(false); }
   };
   const onNewBar = () => {
-    if (stratOn.on && aiKey && Date.now() - lastStrat.current > Math.max(1, ai.autoMins) * 60000) runStrategyRef.current();
     if (ai.auto && aiKey && Date.now() - lastAuto.current > ai.autoMins * 60000) { lastAuto.current = Date.now(); runAI(undefined, true); }
   };
   const genScript = async (prompt: string) => {
@@ -461,7 +473,7 @@ function Main() {
               javaScriptEnabled scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false}
               onContentProcessDidTerminate={() => { setReady(false); web.current?.reload(); }} />
             {stratOn.on
-              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} onRefresh={() => runStrategyRef.current()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
+              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} detail={stratDetail} onDetail={toggleDetail} onRefresh={() => runStrategyRef.current()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
               : <StrategyPill name={strategies.find(x => x.id === stratOn.id)?.name || strategies[0]?.name || ''} onOn={stratToggleOn} onOpen={() => setStratOpen(true)} />}
             {toast && <Pressable style={[st.toast, { backgroundColor: toast.color }]} onPress={() => { setToast(null); setAiOpen(toast.text.startsWith('IA')); }}><Text style={st.toastTxt}>{toast.text}</Text></Pressable>}
             {rp.on && (

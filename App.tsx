@@ -346,7 +346,7 @@ function Main() {
       const { clean, result } = parseResult(raw);
       const plan = planOf(result, 0, 1);
       setStratRes({ result, plan, text: clean, time: Date.now(), symId, iv: ivNow, win: windowOf(snap) });
-      send(drawPayload(result, windowOf(snap), 0, 1, stratDetail));
+      send(drawPayload(result, windowOf(snap), 0, 1, stratDetail, true));
       setStratCache(c => { const k = `${symId}|${ivNow}|${s.id}`; const n = { ...c, [k]: { result, plan, text: clean, time: Date.now(), symId, iv: ivNow, win: windowOf(snap) } }; const ks = Object.keys(n); if (ks.length > 30) delete n[ks[0]]; return n; });
       if (plan) {
         const sig = `${plan.dir}|${plan.pending}|${Math.round(plan.entry * 1000)}`;
@@ -364,7 +364,7 @@ function Main() {
   const drawStrat = (r: StratRes, detail: boolean) => {
     if (!r.result) return;
     const elapsed = Math.max(0, Math.floor((Date.now() - r.time) / 1000 / intervalSecs(iv)));
-    send(drawPayload(r.result, (r.win || 120) + elapsed, 0, 1, detail));
+    send(drawPayload(r.result, (r.win || 120) + elapsed, 0, 1, detail, true));
   };
   useEffect(() => {
     if (!stratOn.on || !cacheLoaded) return;

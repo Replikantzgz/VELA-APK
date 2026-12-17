@@ -178,15 +178,25 @@ export function markColor(label: string) {
   if (/senkou|nube|cloud/.test(l)) return '#80cbc4';
   return '#00bcd4';
 }
+// Quita marcas casi iguales en precio (se pisan) y limita el total; las zonas (con p2) tienen prioridad.
+function dedupeMarks<T extends { p: number; p2?: number }>(ms: T[], max: number): T[] {
+  const out: T[] = [];
+  for (const m of [...ms.filter(x => num(x.p2)), ...ms.filter(x => !num(x.p2))]) {
+    if (out.length >= max) break;
+    if (!num(m.p2) && out.some(o => Math.abs(o.p - m.p) / Math.max(1e-9, Math.abs(m.p)) < 0.0025)) continue;
+    out.push(m);
+  }
+  return out;
+}
 const planPayload = (plan: Plan) => ({ entry: plan.entry, stop: plan.stop, tps: plan.tps, pending: plan.pending, tag: plan.pending ? `ESPERAR ${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}%` : `${plan.dir === 'long' ? 'LARGO' : 'CORTO'} ${Math.round(plan.prob)}% · ${plan.rr.toFixed(1)}R` });
-export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5, detail = true) {
+export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5, detail = true, compact = false) {
   const plan = planOf(r, minProb, minRR);
   if (!detail) return { type: 'drawAI', win, levels: [], trend: [], marks: [], fib: null, zones: [], plan: plan ? planPayload(plan) : null };
   const ok = (p?: Pt) => !!p && num(p.i) && num(p.p);
   return {
-    type: 'drawAI', win, levels: levelsOf(r),
+    type: 'drawAI', win, levels: compact ? [] : levelsOf(r),
     trend: (r?.trendlines || []).filter(t => ok(t.a) && ok(t.b)).slice(0, 4).map((t, k) => ({ ...t, color: ['#00e5ff', '#ffeb3b', '#e040fb', '#ff9800'][k % 4] })),
-    marks: (r?.marks || []).filter(m => !!m && typeof m.label === 'string' && num(m.p)).slice(0, 14).map(m => ({ ...m, color: markColor(m.label) })),
+    marks: dedupeMarks((r?.marks || []).filter(m => !!m && typeof m.label === 'string' && num(m.p)), compact ? 8 : 14).map(m => ({ ...m, color: markColor(m.label) })),
     fib: r?.fib && ok(r.fib.a) && ok(r.fib.b) ? r.fib : null,
     zones: (r?.zones || []).filter(z => num(z.i) && num(z.hi) && num(z.lo)).slice(0, 2).map(z => ({ ...z, color: /ofert|supply|venta/i.test(z.kind || z.label || '') ? '#f23645' : '#22ab94' })),
     plan: plan ? planPayload(plan) : null,

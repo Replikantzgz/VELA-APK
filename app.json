@@ -2,7 +2,7 @@
   "expo": {
     "name": "Vela",
     "slug": "vela-charts",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -19,7 +19,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "es.iatualcance.vela",
-      "versionCode": 190
+      "versionCode": 191
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -16,13 +16,14 @@ Pasos:
 5. Salida con trailing stop de 3 ATR (máximo 300 velas).
 6. Una sola posición por activo.
 Cómo aplicarlo: si el último cruce válido ocurrió hace 2 velas o menos → ACTIVA (entrada = cierre de la vela del cruce). Si es más antiguo, la oportunidad de entrada pasó: PENDIENTE solo si Tenkan y Kijun están a menos de 0.3 ATR y convergiendo con el precio fuera de la nube; si no, NO CUMPLE.
-(Asunción) Como la salida real es el trailing de 3 ATR, muestra TP1 = 1.5 veces el riesgo, TP2 = 3 veces y TP3 = 5 veces solo como referencia, y explícalo en el resumen.` },
+Objetivos fijados por el usuario: TP1 = 1R, TP2 = 1.5R y TP3 = 2R (R = distancia de la entrada al stop de 2 ATR). Mantén además el trailing de 3 ATR (máximo 300 velas) como salida de gestión y menciónalo en el resumen.` },
   {
     id: 'def-hmg', name: 'HMG (HotMarketGuy)',
     rules: `HMG (HotMarketGuy)
 Indicadores: zonas semanales («HMG Señales»), Fibonacci de retroceso y niveles horizontales.
 Zonas a marcar (en marks, con estos nombres exactos):
 - Techo: máximo del tramo semanal. Base: mínimo del tramo semanal.
+- Máx mensual, Mín mensual, Máx semanal, Mín semanal, Máx diario, Mín diario: máximos y mínimos de referencia (usa el bloque «MÁXIMOS/MÍNIMOS DE REFERENCIA» calculado por la app, el periodo actual y el anterior si caben en el gráfico).
 - Prime Zone: nivel 70% del tramo. Golden Prime: nivel 78,6% del tramo.
 - Last Zone: origen del tramo (zona del stop).
 - TP1, TP2, TP3 y FT (objetivo final).
@@ -30,7 +31,7 @@ Zonas a marcar (en marks, con estos nombres exactos):
 - RS y RB: líneas horizontales de 1H. Su significado exacto no está confirmado: márcalas solo como niveles horizontales relevantes de 1H (resistencia / soporte) y NO las uses como condición.
 Definiciones: el tramo semanal es el último impulso dominante de la semana. En COMPRAS va de la Base (mínimo) al Techo (máximo) y el retroceso baja desde el Techo: Prime Zone = Techo − 0.70×(Techo−Base); Golden Prime = Techo − 0.786×(Techo−Base); Last Zone = la Base. En VENTAS es al revés (Prime = Base + 0.70×rango).
 Pasos:
-1. Marcar la estructura mayor en mensual y semanal (techos y suelos) con las velas 1M y 1W calculadas.
+1. Marcar la estructura mayor en mensual y semanal (techos y suelos) con las velas 1M y 1W calculadas, incluidos los máximos y mínimos mensual, semanal y diario.
 2. Trazar zonas de oferta y demanda en diario y H4 (SZW/BZW/SZM/BZM).
 3. Definir la dirección: COMPRAS o VENTAS según el sesgo semanal.
 4. Bajar a H1/M30 y luego M15/M5: marcar el último impulso a favor, HH/HL/LH/LL y BOS.

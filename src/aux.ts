@@ -115,6 +115,16 @@ export function auxBlock(all: Bar[], win: number, decimals: number): string {
     L.push(`VELAS ${name} (UTC, de antigua a reciente): ${rows.join(' | ')}`);
   }
 
+  // ---- Máximos y mínimos de referencia (mes, semana y día; actual y anterior) ----
+  const refs: string[] = [];
+  for (const [name, target] of [['MENSUAL', 2592000], ['SEMANAL', 604800], ['DIARIO', 86400]] as [string, number][]) {
+    if (tf >= target) continue;
+    const ag = aggregate(all, target, tf); if (!ag.length) continue;
+    const cu = ag[ag.length - 1], pv = ag.length > 1 ? ag[ag.length - 2] : null;
+    refs.push(`${name}: actual Máx=${f(cu.h)} Mín=${f(cu.l)}${cu.partial ? ' (parcial: el historial cargado no cubre todo el periodo)' : ''}${cu.live ? ' (en curso)' : ''}${pv ? ` · anterior Máx=${f(pv.h)} Mín=${f(pv.l)}${pv.partial ? ' (parcial)' : ''}` : ''}`);
+  }
+  if (refs.length) L.push('MÁXIMOS/MÍNIMOS DE REFERENCIA: ' + refs.join(' | '));
+
   // ---- CRT sobre velas de 4H ----
   if (tf < 14400) {
     const ag = aggregate(all, 14400, tf).filter(a => !a.partial || true); const closed = ag.filter(a => !a.live);

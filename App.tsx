@@ -115,7 +115,7 @@ function Main() {
   const watchBusy = useRef(false);
   const lastSig = useRef<{ dir: string; entry: number; t: number } | null>(null);
   const runWatchRef = useRef<() => void>(() => {});
-  const [strategies, setStrategies] = usePersist<Strategy[]>('strategies', DEFAULT_STRATEGIES);
+  const [strategies, setStrategies, stratLoaded] = usePersist<Strategy[]>('strategies', DEFAULT_STRATEGIES);
   const [stratOn, setStratOn] = usePersist<{ on: boolean; id: string }>('stratOn', { on: false, id: '' });
   const [stratOpen, setStratOpen] = useState(false);
   const [stratRes, setStratRes] = useState<StratRes | null>(null);
@@ -126,6 +126,22 @@ function Main() {
   const lastStrat = useRef(0);
   const lastStratSig = useRef('');
   const runStrategyRef = useRef<() => void>(() => {});
+  // Actualiza las estrategias precargadas de versiones anteriores si el usuario no las ha tocado.
+  useEffect(() => {
+    if (!stratLoaded) return;
+    setStrategies(list => {
+      let changed = false;
+      const out = list.map(s => {
+        const d = DEFAULT_STRATEGIES.find(x => x.id === s.id);
+        if (!d) return s;
+        const oldIchimoku = s.id === 'def-ichimoku' && s.rules.includes('TP3 = 5 veces');
+        const oldHmg = s.id === 'def-hmg' && !s.rules.includes('Máx mensual');
+        if (oldIchimoku || oldHmg) { changed = true; return d; }
+        return s;
+      });
+      return changed ? out : list;
+    });
+  }, [stratLoaded]); // eslint-disable-line
   const cmpRef = useRef<Sym | null>(null); cmpRef.current = cmp;
   const [err, setErr] = useState<string | null>(null);
   const [reload, setReload] = useState(0);

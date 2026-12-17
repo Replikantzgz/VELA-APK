@@ -13,8 +13,10 @@ import * as SecureStore from 'expo-secure-store';
 import { AIModal, ChatItem } from './src/AIModal';
 import { BacktestModal, IndicatorsSheet, ParamsModal, ScriptEditor } from './src/IndicatorUI';
 import { MarketScreen } from './src/Market';
-import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, analystPrompt, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, windowOf } from './src/ai';
+import { AIConfig, AI_DEFAULTS, DEFAULT_AI, Msg, Provider, SYSTEM_ANALYST, SYSTEM_SCRIPT, Snapshot, WATCH_EXTRA, analystPrompt, askAI, clearSignal, describeSnapshot, drawPayload, extractCode, parseResult, planOf, windowOf } from './src/ai';
 import { ensureNotifications, notify } from './src/notify';
+import { Strategy } from './src/strategy';
+import { StrategyModal, StrategyPanel, StrategyPill, StratRes } from './src/StrategyUI';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
 import { APP_VERSION, DEFAULT_UPDATE_SOURCE, UpdateInfo, checkForUpdate } from './src/update';
@@ -112,6 +114,17 @@ function Main() {
   const watchBusy = useRef(false);
   const lastSig = useRef<{ dir: string; entry: number; t: number } | null>(null);
   const runWatchRef = useRef<() => void>(() => {});
+  const [strategies, setStrategies] = usePersist<Strategy[]>('strategies', []);
+  const [stratOn, setStratOn] = usePersist<{ on: boolean; id: string }>('stratOn', { on: false, id: '' });
+  const [stratOpen, setStratOpen] = useState(false);
+  const [stratRes, setStratRes] = useState<StratRes | null>(null);
+  const [stratBusyUi, setStratBusyUi] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [initTick, setInitTick] = useState(0);
+  const stratBusy = useRef(false);
+  const lastStrat = useRef(0);
+  const lastStratSig = useRef('');
+  const runStrategyRef = useRef<() => void>(() => {});
   const cmpRef = useRef<Sym | null>(null); cmpRef.current = cmp;
   const [err, setErr] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -161,6 +174,7 @@ function Main() {
         setLast(bars[bars.length - 1].close);
         send({ type: 'init', bars, label: cur.symbol, tf: INTERVALS.find(i => i.key === iv)!.label, chartType, ...indRef.current(), drawings: dr, magnet, ivSecs: intervalSecs(iv), opts,
           alerts: alertsRef.current.filter(a => a.active && a.sym.id === cur.id) });
+        setInitTick(t => t + 1);
         if (cmpRef.current) fetchBars(cmpRef.current, iv, tdKey, 1000).then(b => { if (!cancel) send({ type: 'compare', bars: b, label: cmpRef.current?.symbol }); }).catch(() => {});
         // los ticks se agrupan (máx. ~6/s) para no saturar el WebView
         let pend: any = null, timer: any = null;
@@ -299,7 +313,61 @@ function Main() {
     showToast(`Vigilando ${cur.symbol} ${iv} cada 15 min`, C.accent);
     setTimeout(() => runWatchRef.current(), 600);
   };
-  const onNewBar = () => { if (ai.auto && aiKey && Date.now() - lastAuto.current > ai.autoMins * 60000) { lastAuto.current = Date.now(); runAI(undefined, true); } };
+  const runStrategy = async () => {
+    const s = strategies.find(x => x.id === stratOn.id);
+    if (!stratOn.on || !s || stratBusy.current) return;
+    if (!aiKey) { setStratRes({ result: null, plan: null, text: '', time: Date.now(), error: 'Falta la API key de la IA (Ajustes → IA).' }); return; }
+    stratBusy.current = true; setStratBusyUi(true); lastStrat.current = Date.now();
+    const symId = cur.id, ivNow = iv;
+    try {
+      const snap = await getSnapshot(cfg.withImage); snap.change24 = quotes[cur.id]?.change;
+      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap), image: cfg.withImage ? snap.image : null }], 3600, 0.1);
+      if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
+      const { clean, result } = parseResult(raw);
+      const plan = planOf(result, 0, 1);
+      setStratRes({ result, plan, text: clean, time: Date.now(), symId, iv: ivNow });
+      send(drawPayload(result, windowOf(snap), 0, 1));
+      if (plan) {
+        const sig = `${plan.dir}|${plan.pending}|${Math.round(plan.entry * 1000)}`;
+        if (sig !== lastStratSig.current) {
+          lastStratSig.current = sig; Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          const f = (v: number) => fmtPrice(v);
+          notify(`${cur.symbol} · ${s.name}: ${plan.pending ? 'PENDIENTE ' : ''}${plan.dir === 'long' ? 'COMPRA' : 'VENTA'}`, `${plan.pending && plan.trigger ? plan.trigger + ' · ' : ''}Entrada ${f(plan.entry)} · Stop ${f(plan.stop)} · TP1 ${f(plan.tps[0])} · TP2 ${f(plan.tps[1])} · TP3 ${f(plan.tps[2])}`);
+        }
+      } else lastStratSig.current = '';
+    } catch (e: any) { setStratRes(r => ({ result: r?.result ?? null, plan: r?.plan ?? null, text: r?.text ?? '', time: Date.now(), error: e.message })); }
+    finally { stratBusy.current = false; setStratBusyUi(false); }
+  };
+  runStrategyRef.current = runStrategy;
+  useEffect(() => {
+    if (!stratOn.on) return;
+    setStratRes(null);
+    const t = setTimeout(() => runStrategyRef.current(), 1500);
+    return () => clearTimeout(t);
+  }, [initTick, stratOn.on, stratOn.id]); // eslint-disable-line
+  const activateStrategy = (s: Strategy) => {
+    const again = stratOn.on && stratOn.id === s.id;
+    setStratOn({ on: true, id: s.id }); setStratOpen(false); setTab('chart');
+    if (!aiKey) Alert.alert('IA', 'Configura tu API key en Ajustes → IA para que la estrategia pueda analizar el gráfico.');
+    if (again) { setStratRes(null); setTimeout(() => runStrategyRef.current(), 150); }
+  };
+  const stratToggleOn = () => { const s = strategies.find(x => x.id === stratOn.id) || strategies[0]; if (!s) setStratOpen(true); else activateStrategy(s); };
+  const stratOff = () => { setStratOn({ ...stratOn, on: false }); setStratRes(null); lastStratSig.current = ''; send({ type: 'clearAI' }); showToast('Estrategia desactivada', C.muted); };
+  const saveStrategy = (s: Strategy) => setStrategies(l => (l.some(x => x.id === s.id) ? l.map(x => (x.id === s.id ? s : x)) : [...l, s]));
+  const deleteStrategy = (id: string) => { setStrategies(l => l.filter(x => x.id !== id)); if (stratOn.id === id) stratOff(); };
+  const strategyToCode = async (s: Strategy) => {
+    if (!aiKey) { Alert.alert('IA', 'Configura tu API key en Ajustes → IA.'); return; }
+    setCodeBusy(true);
+    try {
+      const code = extractCode(await askAI(cfg, SYSTEM_SCRIPT, [{ role: 'user', text: `Convierte esta estrategia en un script con entry(), exit() y risk(). Si alguna regla es subjetiva (estructura, zonas), aproxímala con velas/indicadores y deja un comentario.\n\nEstrategia «${s.name}»:\n${s.rules}` }], 2500, 0.2));
+      saveScript({ id: uid(), name: s.name, code, pane: false, params: {} });
+      Alert.alert('Script creado', `«${s.name}» se añadió a tus indicadores: verás sus señales de entrada/salida en el gráfico y podrás lanzar el backtest.`);
+    } catch (e: any) { Alert.alert('IA', e.message); } finally { setCodeBusy(false); }
+  };
+  const onNewBar = () => {
+    if (stratOn.on && aiKey && Date.now() - lastStrat.current > Math.max(1, ai.autoMins) * 60000) runStrategyRef.current();
+    if (ai.auto && aiKey && Date.now() - lastAuto.current > ai.autoMins * 60000) { lastAuto.current = Date.now(); runAI(undefined, true); }
+  };
   const genScript = async (prompt: string) => {
     setGenBusy(true);
     try { return extractCode(await askAI(cfg, SYSTEM_SCRIPT, [{ role: 'user', text: prompt }], 2500)); } catch (e: any) { Alert.alert('IA', e.message); return null; } finally { setGenBusy(false); }
@@ -375,6 +443,9 @@ function Main() {
             <WebView ref={web} source={{ html: chartHtml }} originWhitelist={['*']} onMessage={onMessage} style={{ backgroundColor: C.bg }}
               javaScriptEnabled scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false}
               onContentProcessDidTerminate={() => { setReady(false); web.current?.reload(); }} />
+            {stratOn.on
+              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} onRefresh={() => runStrategyRef.current()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
+              : <StrategyPill name={strategies.find(x => x.id === stratOn.id)?.name || strategies[0]?.name || ''} onOn={stratToggleOn} onOpen={() => setStratOpen(true)} />}
             {toast && <Pressable style={[st.toast, { backgroundColor: toast.color }]} onPress={() => { setToast(null); setAiOpen(toast.text.startsWith('IA')); }}><Text style={st.toastTxt}>{toast.text}</Text></Pressable>}
             {rp.on && (
               <View style={st.rpBar}>
@@ -430,6 +501,8 @@ function Main() {
       <ScriptEditor visible={!!editScript} script={editScript} onClose={() => setEditScript(null)} onSave={saveScript} testResult={testRes} aiBusy={genBusy} onAI={genScript}
         onTest={(code, params) => { setTestRes(null); send({ type: 'testScript', code, params }); }} />
       <BacktestModal visible={btOpen} onClose={() => setBtOpen(false)} list={bt} />
+      <StrategyModal visible={stratOpen} onClose={() => setStratOpen(false)} strategies={strategies} activeId={stratOn.id} isOn={stratOn.on}
+        onSave={saveStrategy} onDelete={deleteStrategy} onActivate={activateStrategy} onToCode={strategyToCode} codeBusy={codeBusy} />
       <AIModal visible={aiOpen} onClose={() => setAiOpen(false)} symbol={cur.symbol} items={chat} busy={aiBusy} configured={!!aiKey}
         watching={watch.on} watchInfo={watch.on ? `Vigilando ${watch.symId.split(':')[1] || ''} ${watch.iv}${watchAt ? ' · última revisión ' + new Date(watchAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}` : ''} onToggleWatch={toggleAIWatch}
         onAsk={q => runAI(q)} onAnalyze={() => runAI()} onSettings={() => { setAiOpen(false); setTab('settings'); }}

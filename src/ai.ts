@@ -1,6 +1,7 @@
 import { SCRIPT_HELP } from './scripts';
 import { KNOWLEDGE_DEEP, KNOWLEDGE_LITE } from './knowledge';
 import { atrPct, ema, rsi } from './ta';
+import { Strategy, strategyBlock } from './strategy';
 
 export type Provider = 'anthropic' | 'openai' | 'gemini' | 'nvidia' | 'compat';
 export type AIConfig = { provider: Provider; key: string; model: string; baseUrl: string; withImage: boolean; auto: boolean; autoMins: number; deep?: boolean };
@@ -16,7 +17,8 @@ export const DEFAULT_AI: AIConfig = { provider: 'anthropic', key: '', model: 'cl
 export type Msg = { role: 'user' | 'assistant'; text: string; image?: string | null };
 export type Snapshot = { bars: number[][]; ind: { name: string; values: (number | null)[] }[]; image?: string | null; label: string; tf: string; decimals: number; change24?: number };
 export type Pt = { i: number; p: number };
-export type Result = { bias?: string; confidence?: number; probability?: number; status?: string; trigger?: string; setup?: string; story?: string; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number; tp1?: number; tp2?: number; tp3?: number;
+export type Check = { t: string; ok: boolean };
+export type Result = { checks?: Check[]; bias?: string; confidence?: number; probability?: number; status?: string; trigger?: string; setup?: string; story?: string; summary?: string; support?: number[]; resistance?: number[]; entry?: number; stop?: number; target?: number; tp1?: number; tp2?: number; tp3?: number;
   trendlines?: { a: Pt; b: Pt; label?: string }[]; fib?: { a: Pt; b: Pt } | null; zones?: { i: number; hi: number; lo: number; label?: string; kind?: string }[] };
 
 const b64 = (d: string) => d.replace(/^data:image\/\w+;base64,/, '');
@@ -76,7 +78,7 @@ Después, SIN texto posterior, un bloque json exacto. Coordenadas: precios reale
 {"bias":"alcista|bajista|neutral","confidence":0-100,"probability":0-100,"status":"activa|pendiente","trigger":"condición de entrada si es pendiente","setup":"nombre corto del setup","summary":"una frase","support":[precios],"resistance":[precios],"entry":precio_o_null,"stop":precio_o_null,"tp1":precio_o_null,"tp2":precio_o_null,"tp3":precio_o_null,"trendlines":[{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio},"label":"Tendencia alcista"}],"fib":{"a":{"i":n,"p":precio},"b":{"i":n,"p":precio}},"zones":[{"i":n,"hi":precio,"lo":precio,"label":"Demanda"}]}
 \`\`\``;
 
-export const analystPrompt = (deep = true) => ANALYST_TPL.replace('__K__', () => (deep ? KNOWLEDGE_DEEP : KNOWLEDGE_LITE));
+export const analystPrompt = (deep = true, strat?: Strategy) => ANALYST_TPL.replace('__K__', () => (deep ? KNOWLEDGE_DEEP : KNOWLEDGE_LITE)) + (strat ? strategyBlock(strat) : '');
 export const SYSTEM_ANALYST = analystPrompt(true);
 
 export const SYSTEM_SCRIPT = `Eres experto en escribir indicadores y estrategias para el motor de scripts de la app Vela (JavaScript). Devuelve SOLO el código dentro de un bloque \`\`\`js, sin explicaciones.
@@ -141,7 +143,7 @@ export const WATCH_MIN_PROB = 65;  // por debajo la vigilancia no avisa
 export const WATCH_EXTRA = `\n\nMODO VIGILANCIA: sé más exigente: solo avisa si la probabilidad calculada es ≥65% y hay confluencia clara. Si la operación es buena pero aún no toca entrar, márcala como "pendiente" con su trigger.`;
 export type Plan = { dir: 'long' | 'short'; entry: number; stop: number; tps: number[]; rr: number; prob: number; pending: boolean; trigger?: string };
 const num = (v: any): v is number => typeof v === 'number' && isFinite(v);
-export function planOf(r: Result | null, minProb = MIN_PROB): Plan | null {
+export function planOf(r: Result | null, minProb = MIN_PROB, minRR = 1.5): Plan | null {
   if (!r) return null;
   const tp1 = r.tp1 ?? r.target, tp2 = r.tp2 ?? r.tp1 ?? r.target, tp3 = r.tp3 ?? r.tp2 ?? r.tp1 ?? r.target;
   if (!num(r.entry) || !num(r.stop) || !num(tp1) || !num(tp2) || !num(tp3)) return null;
@@ -153,11 +155,11 @@ export function planOf(r: Result | null, minProb = MIN_PROB): Plan | null {
   const risk = (r.entry - r.stop) * sgn, d1 = (tp1 - r.entry) * sgn, d2 = (tp2 - r.entry) * sgn, d3 = (tp3 - r.entry) * sgn;
   if (risk <= 0 || d1 <= 0 || d2 < d1 || d3 < d2) return null;
   const rr = d2 / risk;
-  return rr >= 1.5 ? { dir, entry: r.entry, stop: r.stop, tps: [tp1, tp2, tp3], rr, prob, pending: /pend|espera/i.test(r.status || ''), trigger: r.trigger } : null;
+  return rr >= minRR ? { dir, entry: r.entry, stop: r.stop, tps: [tp1, tp2, tp3], rr, prob, pending: /pend|espera/i.test(r.status || ''), trigger: r.trigger } : null;
 }
 export const clearSignal = (r: Result | null) => planOf(r, WATCH_MIN_PROB);
-export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB) {
-  const plan = planOf(r, minProb);
+export function drawPayload(r: Result | null, win: number, minProb = MIN_PROB, minRR = 1.5) {
+  const plan = planOf(r, minProb, minRR);
   const ok = (p?: Pt) => !!p && num(p.i) && num(p.p);
   return {
     type: 'drawAI', win, levels: levelsOf(r),

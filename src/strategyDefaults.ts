@@ -155,4 +155,20 @@ Pasos:
 7. Mover a break-even al alcanzar TP1 (indícalo en el resumen).
 Cómo aplicarlo: ACTIVA si el precio está en el retesteo con vela de reversión. PENDIENTE si rompió y aún no vuelve al retesteo (entrada = línea rota).
 (Asunción) TP1 = extensión 1.0, TP2 = extensión 1.272 y TP3 = extensión 1.618 del impulso previo a la ruptura (distancia del último extremo a la línea rota).` },
+  {
+    id: 'def-gann', name: 'Cuadrícula de Gann',
+    rules: `CUADRÍCULA DE GANN (caja, abanico, Cuadrado del 9 y tiempo)
+Indicadores: la app calcula por ti, sobre la última oscilación ZigZag, los bloques «GANN …» (caja, abanico, Cuadrado del 9 y tiempo), más ATR y estructura. Úsalos tal cual, sin recalcularlos.
+Principio: precio y tiempo están en equilibrio cuando el precio respeta la diagonal 1x1 (un precio por una vela, auto-escalada a la oscilación). Sobre la 1x1 manda el lado comprador; bajo ella, el vendedor. Al perder una línea del abanico, el precio cae a la siguiente.
+Zonas a marcar con estos nombres exactos (marks): «Gann 1/2» (nivel 1/2 de la caja), «Gann 3/8», «Gann 5/8» (con p), «Gann 1/3» y «Gann 2/3», «Gann 1x1 hoy» (valor de la 1x1 en la vela actual), «Cuadrado 9 soporte» y «Cuadrado 9 resistencia» (los niveles cardinales 90°/180° más cercanos al precio), y «Gann objetivo 1.25». En trendlines dibuja, con los valores dados por el bloque, las líneas 1x1, 2x1 y 1x2 (y 1x4 si cabe) desde el origen hasta la vela actual.
+Pasos:
+1. Identificar la oscilación base (la da el bloque «GANN oscilación base») y su dirección.
+2. Comprobar la posición del precio frente a la 1x1 y entre qué ángulos del abanico está.
+3. Buscar confluencia entre un ángulo del abanico, un nivel de la caja (1/2, 3/8, 5/8, 1/3, 2/3) y un nivel del Cuadrado del 9: una confluencia de 2 o 3 es la zona de entrada.
+4. Entrada en la confluencia a favor de la tendencia (precio rebotando sobre la 1x1 o sobre el nivel 1/2 en alcista; bajo la 1x1 o el 1/2 en bajista), con vela de rechazo.
+5. Stop al otro lado del ángulo siguiente del abanico o del nivel de caja siguiente (mínimo 0.5 ATR de margen).
+6. Comprobar el tiempo: si el nivel de entrada coincide con una ventana de tiempo Gann (número Gann ±1 vela desde el último extremo), sube la probabilidad; si el tiempo ya está agotado (más de 1.5 veces la duración de la oscilación sin avance), bájala.
+7. Si el precio pierde la 1x1 con cierre y la 1x2 no sostiene, la tendencia se debilita: busca la operación contraria o no operes.
+En checks lista: posición vs la 1x1, confluencias encontradas (con precios), ventana de tiempo y si hay vela de rechazo. ACTIVA si el precio está en la confluencia con vela de rechazo; PENDIENTE si la confluencia está cerca y falta que llegue (entrada = el nivel de confluencia).
+(Asunción) TP1 = nivel de caja siguiente en la dirección de la operación, TP2 = extremo de la oscilación base (nivel 1 de la caja) y TP3 = extensión 1.25 (si la operación va en contra, usa 1/2 de la caja, el origen y el 1.25 inverso). Cuadrado del 9: se usa como mapa de soportes y resistencias, no como señal por sí solo.` },
 ];

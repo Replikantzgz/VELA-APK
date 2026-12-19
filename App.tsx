@@ -143,6 +143,8 @@ function Main() {
         if (oldIchimoku || oldHmg) { changed = true; return d; }
         return s;
       });
+      const gann = DEFAULT_STRATEGIES.find(x => x.id === 'def-gann');
+      if (gann && !out.some(s => s.id === 'def-gann')) return [...out, gann];
       return changed ? out : list;
     });
   }, [stratLoaded]); // eslint-disable-line
@@ -229,7 +231,7 @@ function Main() {
     if (r.info) setUpd(r.info);
     else if (manual) Alert.alert(r.error ? 'No se pudo comprobar' : 'Estás al día', r.error || `Versión ${APP_VERSION}`);
   }, [updSrc]);
-  useEffect(() => { if (updLoaded && opts.autoUpdate && updSrc) doCheck(false); }, [updLoaded, updSrc]); // eslint-disable-line
+  useEffect(() => { if (updLoaded && opts.autoUpdate) doCheck(false); }, [updLoaded, updSrc]); // eslint-disable-line
   useEffect(() => { if (ready) send({ type: 'alerts', alerts: alerts.filter(a => a.active && a.sym.id === cur.id) }); }, [alerts]); // eslint-disable-line
   useEffect(() => { if (ready) send({ type: 'tool', tool }); }, [tool]); // eslint-disable-line
 

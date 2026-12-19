@@ -177,5 +177,32 @@ export function auxBlock(all: Bar[], win: number, decimals: number): string {
   for (let i = 0; i < pl.length; i++) for (let j = i + 1; j < pl.length; j++) if (Math.abs(all[pl[i]][3] - all[pl[j]][3]) <= tol && pl[j] - pl[i] >= 3) el.push(`EQL ${ix(pl[i])}&${ix(pl[j])} ≈${f(Math.min(all[pl[i]][3], all[pl[j]][3]))}`);
   L.push('Liquidez (máximos/mínimos iguales, tolerancia 0.2 ATR): ' + ([...eh.slice(-3), ...el.slice(-3)].join(' · ') || 'ninguna clara'));
 
+  // ---- Gann: caja/abanico auto-escalados sobre la última oscilación, Cuadrado del 9 y tiempo ----
+  if (zz.length >= 2) {
+    const A = zz[zz.length - 2], B = zz[zz.length - 1], up = B.p > A.p, sg = up ? 1 : -1;
+    const R = Math.abs(B.p - A.p), T = Math.max(1, B.k - A.k), S = R / T, last = n - 1, px = all[last][4];
+    const w = (k: number) => (k >= base ? k - base : 0);
+    L.push(`GANN oscilación base: ${up ? 'ALCISTA' : 'BAJISTA'} de ${A.t}${ix(A.k)}=${f(A.p)} a ${B.t}${ix(B.k)}=${f(B.p)} · rango=${f(R)} en ${T} velas · escala 1x1 = ${f(S)} de precio por vela (la diagonal de la caja)`);
+    const fr: [string, number][] = [['0', 0], ['1/8', 1 / 8], ['1/4', 1 / 4], ['1/3', 1 / 3], ['3/8', 3 / 8], ['1/2', 1 / 2], ['5/8', 5 / 8], ['2/3', 2 / 3], ['3/4', 3 / 4], ['7/8', 7 / 8], ['1', 1], ['1.25', 1.25], ['1.5', 1.5], ['2', 2]];
+    L.push('GANN niveles de precio de la caja (desde el origen, en la dirección de la oscilación): ' + fr.map(([a, m]) => `${a}=${f(A.p + sg * R * m)}`).join(' · '));
+    const ang: [string, number][] = [['8x1', 8], ['4x1', 4], ['3x1', 3], ['2x1', 2], ['1x1', 1], ['1x2', 1 / 2], ['1x3', 1 / 3], ['1x4', 1 / 4], ['1x8', 1 / 8]];
+    const fan = ang.map(([a, m]) => ({ a, v: A.p + sg * S * m * (last - A.k), v0: A.p + sg * S * m * (Math.max(A.k, base) - A.k) }));
+    L.push(`GANN abanico desde el origen (${ix(A.k)}=${f(A.p)}, hacia ${up ? 'arriba' : 'abajo'}); valor de cada ángulo en la vela actual #${last - base}: ` + fan.map(x => `${x.a}=${f(x.v)}`).join(' · '));
+    L.push(`GANN para dibujar un ángulo como trendline: a = {i:${w(A.k)}, p: valor del ángulo en esa vela} y b = {i:${last - base}, p: valor en la vela actual}; el valor en la vela #${w(A.k)} es: ` + fan.filter(x => ['2x1', '1x1', '1x2', '1x4'].includes(x.a)).map(x => `${x.a}=${f(x.v0)}`).join(' · '));
+    const above = fan.filter(x => x.v >= px).sort((a, b) => a.v - b.v)[0], below = fan.filter(x => x.v < px).sort((a, b) => b.v - a.v)[0];
+    const x11 = fan.find(x => x.a === '1x1')!;
+    L.push(`GANN posición del precio ${f(px)}: ${px > x11.v ? 'SOBRE' : 'BAJO'} la 1x1 (${f(x11.v)}) · entre ${below ? below.a + '=' + f(below.v) : 'n/d'} y ${above ? above.a + '=' + f(above.v) : 'n/d'} · ${up ? (px > x11.v ? 'tendencia alcista sana (la 1x1 es soporte)' : 'perdió la 1x1: debilidad, vigila 1x2 como siguiente soporte') : (px < x11.v ? 'tendencia bajista sana (la 1x1 es resistencia)' : 'recuperó la 1x1: debilidad bajista, vigila 2x1/3x1 como siguiente resistencia')}`);
+    // Cuadrado del 9 (raíz cuadrada): 360° = ±2 sobre la raíz; 45° = 0.25
+    const seed = A.p, r0 = Math.sqrt(Math.max(1e-9, seed));
+    const sq = (d: number) => Math.pow(Math.max(0, r0 + d / 180), 2);
+    const lv: { d: number; v: number }[] = []; for (let d = -720; d <= 720; d += 45) if (d) lv.push({ d, v: sq(d) });
+    const near = lv.filter(x => Math.abs(x.v - px) <= atr * 12).sort((a, b) => a.v - b.v);
+    const supp = near.filter(x => x.v < px).slice(-3), res = near.filter(x => x.v > px).slice(0, 3);
+    L.push(`GANN Cuadrado del 9 (semilla = origen ${f(seed)}; √=${r0.toFixed(3)}; 90°=±0.5, 180°=±1, 360°=±2 sobre la raíz): niveles cerca del precio — por debajo: ${supp.map(x => `${x.d}°=${f(x.v)}`).join(' · ') || 'ninguno cercano'} · por encima: ${res.map(x => `${x.d}°=${f(x.v)}`).join(' · ') || 'ninguno cercano'} · (cardinales 90°/180°/270°/360° pesan más que los 45° intermedios)`);
+    const cyc = [9, 12, 18, 24, 30, 36, 45, 52, 60, 72, 90, 144], sinceA = last - A.k, sinceB = last - B.k;
+    const hit = (d: number) => cyc.filter(c => Math.abs(d - c) <= 1).join('/');
+    L.push(`GANN tiempo: ${sinceA} velas desde el origen${hit(sinceA) ? ` (≈ número Gann ${hit(sinceA)}: ventana de posible giro)` : ''} · ${sinceB} velas desde el último extremo${hit(sinceB) ? ` (≈ número Gann ${hit(sinceB)}: ventana de posible giro)` : ''} · próximos números Gann tras el último extremo en: ${cyc.filter(c => c > sinceB).slice(0, 3).map(c => `${c} (en ${c - sinceB} velas)`).join(', ') || 'n/d'} · cuadratura del tiempo: una oscilación de ${T} velas sugiere otra de duración similar (≈ vela ${ix(B.k + T) .startsWith('#') ? ix(B.k + T) : '#' + (B.k + T - base)})`);
+  }
+
   return 'DATOS CALCULADOS POR LA APP (exactos; úsalos en lugar de estimarlos a ojo):\n' + L.join('\n');
 }

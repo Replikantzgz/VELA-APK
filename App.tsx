@@ -143,8 +143,7 @@ function Main() {
         if (oldIchimoku || oldHmg) { changed = true; return d; }
         return s;
       });
-      const gann = DEFAULT_STRATEGIES.find(x => x.id === 'def-gann');
-      if (gann && !out.some(s => s.id === 'def-gann')) return [...out, gann];
+      if (out.some(s => s.id === 'def-gann')) return out.filter(s => s.id !== 'def-gann');
       return changed ? out : list;
     });
   }, [stratLoaded]); // eslint-disable-line

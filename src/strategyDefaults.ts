@@ -155,6 +155,10 @@ Pasos:
 7. Mover a break-even al alcanzar TP1 (indícalo en el resumen).
 Cómo aplicarlo: ACTIVA si el precio está en el retesteo con vela de reversión. PENDIENTE si rompió y aún no vuelve al retesteo (entrada = línea rota).
 (Asunción) TP1 = extensión 1.0, TP2 = extensión 1.272 y TP3 = extensión 1.618 del impulso previo a la ruptura (distancia del último extremo a la línea rota).` },
+];
+
+// BORRADOR (no activa): Cuadrícula de Gann. No se incluye en DEFAULT_STRATEGIES hasta validar cómo debe funcionar exactamente.
+export const GANN_DRAFT: Strategy[] = [
   {
     id: 'def-gann', name: 'Cuadrícula de Gann',
     rules: `CUADRÍCULA DE GANN (caja, abanico, Cuadrado del 9 y tiempo)

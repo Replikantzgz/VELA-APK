@@ -199,8 +199,8 @@ function Main() {
         setInitTick(t => t + 1);
         if (cmpRef.current) fetchBars(cmpRef.current, iv, tdKey, 1000).then(b => { if (!cancel) send({ type: 'compare', bars: b, label: cmpRef.current?.symbol }); }).catch(() => {});
         // los ticks se agrupan (máx. ~6/s) para no saturar el WebView
-        let pend: any = null, timer: any = null;
-        const flush = () => { timer = null; if (pend && !cancel) { send({ type: 'tick', bar: pend }); setLast(pend.close); onPrice(cur.id, pend.close); pend = null; } };
+        let pend: any = null, timer: any = null, lastUi = 0;
+        const flush = () => { timer = null; if (pend && !cancel) { send({ type: 'tick', bar: pend }); const nowT = Date.now(); if (nowT - lastUi >= 500) { lastUi = nowT; setLast(pend.close); } onPrice(cur.id, pend.close); pend = null; } };
         const u = subscribeBars(cur, iv, tdKey, b => { if (cancel) return; lastTickAt.current = Date.now(); pend = b; if (!timer) timer = setTimeout(flush, 160); });
         unsub = () => { u(); clearTimeout(timer); };
         olderBusy.current = false;
@@ -243,10 +243,14 @@ function Main() {
   const quoteKey = quoteSyms.map(s => s.id).sort().join(',');
   useEffect(() => {
     if (!keyLoaded) return;
-    return subscribeQuotes(quoteSyms, tdKey, (id, q) => {
-      setQuotes(p => ({ ...p, [id]: q }));
+    // las cotizaciones se agrupan y se pintan como mucho 1 vez por segundo (evita redibujar toda la app en cada tick)
+    let pend: Record<string, Quote> = {}, qt: any = null;
+    const flushQ = () => { qt = null; const b = pend; pend = {}; setQuotes(p => ({ ...p, ...b })); };
+    const unsubQ = subscribeQuotes(quoteSyms, tdKey, (id, q) => {
+      pend[id] = q; if (!qt) qt = setTimeout(flushQ, 1000);
       if (id !== curRef.current.id) onPrice(id, q.price);
     });
+    return () => { unsubQ(); if (qt) clearTimeout(qt); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey, tdKey, keyLoaded]);
 

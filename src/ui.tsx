@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MaterialCommunityIcons as Icon } from '@expo/vector-icons';
@@ -10,8 +10,25 @@ export const C = { bg: '#0f1117', panel: '#161a23', panel2: '#1e222d', border: '
 export function usePersist<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void, boolean] {
   const [v, setV] = useState<T>(init);
   const [loaded, setLoaded] = useState(false);
-  useEffect(() => { AsyncStorage.getItem(key).then(s => { if (s != null) setV(JSON.parse(s)); setLoaded(true); }); }, [key]);
-  const set = useCallback((n: T | ((p: T) => T)) => setV(p => { const nv = typeof n === 'function' ? (n as any)(p) : n; AsyncStorage.setItem(key, JSON.stringify(nv)); return nv; }), [key]);
+  const latest = useRef<T>(init); const timer = useRef<any>(null);
+  useEffect(() => {
+    let dead = false;
+    AsyncStorage.getItem(key).then(s => {
+      if (dead) return;
+      if (s != null) { try { const p = JSON.parse(s); latest.current = p; setV(p); } catch { /* dato corrupto: se usa el valor por defecto */ } }
+      setLoaded(true);
+    }).catch(() => { if (!dead) setLoaded(true); });
+    return () => { dead = true; };
+  }, [key]);
+  // escritura agrupada: evita escribir en disco en cada cambio rápido (p. ej. ticks o arrastres)
+  const flush = useCallback(() => { timer.current = null; AsyncStorage.setItem(key, JSON.stringify(latest.current)).catch(() => {}); }, [key]);
+  useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); flush(); } }, [flush]);
+  const set = useCallback((n: T | ((p: T) => T)) => {
+    const nv = typeof n === 'function' ? (n as any)(latest.current) : n;
+    latest.current = nv; setV(nv);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 250);
+  }, [flush]);
   return [v, set, loaded];
 }
 export const uid = () => Math.random().toString(36).slice(2, 10);

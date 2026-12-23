@@ -82,7 +82,7 @@ export function subscribeBars(s: Sym, iv: IntervalKey, tdKey: string, onBar: (b:
     let ws: WebSocket | null = null, closed = false, retry: any;
     const open = () => {
       ws = new WebSocket(`${BN_WS}/ws/${s.symbol.toLowerCase()}@kline_${I.bn}`);
-      ws.onmessage = e => { const k = JSON.parse(e.data as string).k; onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }); };
+      ws.onmessage = e => { try { const k = JSON.parse(e.data as string).k; onBar({ time: k.t / 1000, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }); } catch { /* mensaje inválido: se ignora */ } };
       ws.onclose = () => { if (!closed) retry = setTimeout(open, 3000); };
     };
     open();
@@ -145,7 +145,7 @@ export function subscribeQuotes(list: Sym[], tdKey: string, onQuote: (id: string
   if (bn.length) {
     const open = () => {
       ws = new WebSocket(`${BN_WS}/stream?streams=${bn.map(s => s.symbol.toLowerCase() + '@miniTicker').join('/')}`);
-      ws.onmessage = e => { const d = JSON.parse(e.data as string).data; const c = +d.c, o = +d.o; onQuote(`binance:${d.s}`, { price: c, change: ((c - o) / o) * 100 }); };
+      ws.onmessage = e => { try { const d = JSON.parse(e.data as string).data; const c = +d.c, o = +d.o; onQuote(`binance:${d.s}`, { price: c, change: ((c - o) / o) * 100 }); } catch { /* ignorar */ } };
       ws.onclose = () => { if (!closed) retry = setTimeout(open, 3000); };
     };
     open();

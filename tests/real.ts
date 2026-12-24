@@ -1,0 +1,13 @@
+declare const process: any; declare function require(n: string): any;
+import { IdaEngine } from '../src/ida/engine';
+import { buildView } from '../src/ida/view';
+import { runBacktest, fmtStat } from '../src/ida/backtest';
+const fs = require('fs'); const bars = JSON.parse(fs.readFileSync(process.argv[2])); const tf = +process.argv[3];
+const now = bars[bars.length - 1][0] + tf; const closed = bars.filter((b: any) => b[0] + tf <= now);
+const e = new IdaEngine(null, tf, 2).feed(closed);
+const st: any = {}; e.setups.forEach(s => { const k = s.state + (s.reason ? ':' + s.reason : ''); st[k] = (st[k] || 0) + 1; });
+console.log('barras', closed.length, 'zonas', e.zones.length, 'setups', e.setups.length, st);
+const cx = e.ctx(closed.length - 1); console.log('W1', cx.w1.bars.length, cx.w1.trend, 'D1', cx.d1.bars.length, cx.d1.trend, 'H4', cx.h4.bars.length, 'impulsos', cx.h4.impulses.length, 'dom', cx.h4.dominant?.dir);
+const v = buildView(e); console.log(v.panel.status, '|', v.panel.reason);
+console.log(fmtStat(runBacktest(closed, null, tf, 2, 0.7).all));
+for (const s of e.setups.filter(x => x.entry != null)) console.log(s.mode, s.dir, s.state, 'rr', s.rr, 'R', s.resultR?.toFixed(2));

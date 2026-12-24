@@ -3,4 +3,4 @@
 set -e
 OUT=${TMPDIR:-/tmp}/vela-tests; rm -rf "$OUT"
 npx tsc --ignoreConfig --module commonjs --target es2020 --outDir "$OUT" --skipLibCheck --rootDir . --types node "$1" >/dev/null || true
-node "$OUT/${1%.ts}.js"
+node "$OUT/${1%.ts}.js" "${@:2}"

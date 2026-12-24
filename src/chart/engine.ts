@@ -373,7 +373,7 @@ window.cmd = m => {
       planRange = null; if (m.plan) { const ps = [m.plan.entry, m.plan.stop].concat(m.plan.tps); const pad = (Math.max.apply(null, ps) - Math.min.apply(null, ps)) * 0.08; planRange = [Math.min.apply(null, ps) - pad, Math.max.apply(null, ps) + pad]; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 70), to: n + 50 }); chart.priceScale('right').applyOptions({ autoScale: true }); }
       saveDrawings(); }
     else if (m.type === 'drawIDA') { drawings = drawings.filter(d => !d.ida); const n = bars.length; if (n < 2) return;
-      (m.items || []).forEach(it => { const d = Object.assign({ ida: true }, it); if (d.ext != null && d.b) d.b = { t: l2t(n - 1 + d.ext), p: d.b.p }; if (d.k === 'plan') d.color = '#22ab94'; drawings.push(d); });
+      (m.items || []).forEach(it => { const d = Object.assign({ ida: true }, it); d.a = { t: d.a.t + TZ, p: d.a.p }; if (d.b) d.b = { t: d.ext != null ? l2t(n - 1 + d.ext) : d.b.t + TZ, p: d.b.p }; if (d.k === 'plan') d.color = '#22ab94'; drawings.push(d); });
       planRange = null; const fr = m.focus; if (fr) { const pad = (fr[1] - fr[0]) * 0.08; planRange = [fr[0] - pad, fr[1] + pad]; chart.priceScale('right').applyOptions({ autoScale: true }); if (m.fit) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 90), to: n + 40 }); }
       selected = -1; }
     else if (m.type === 'clearIDA') { planRange = null; drawings = drawings.filter(d => !d.ida); selected = -1; }

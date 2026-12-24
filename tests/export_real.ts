@@ -1,0 +1,11 @@
+declare const process: any; declare function require(n: string): any;
+import { chartHtml } from '../src/chartHtml';
+import { IdaEngine } from '../src/ida/engine';
+import { buildView } from '../src/ida/view';
+const fs = require('fs'); const [, , inp, tfs, out, upto] = process.argv; const tf = +tfs;
+let bars = JSON.parse(fs.readFileSync(inp)); if (upto) bars = bars.slice(0, +upto);
+const closed = bars.filter((b: any) => b[0] + tf <= bars[bars.length - 1][0] + tf);
+const e = new IdaEngine(null, tf, 2).feed(closed); const v = buildView(e);
+fs.writeFileSync(out + '/chart.html', chartHtml);
+fs.writeFileSync(out + '/ida.json', JSON.stringify({ bars: closed.slice(-1200).map((b: any) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] })), view: v }));
+console.log(v.panel.status, '|', v.panel.reason, '| items', v.items.length, v.items.filter((x: any) => x.k === 'plan').length, 'planes');

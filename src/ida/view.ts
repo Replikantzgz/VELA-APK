@@ -33,11 +33,13 @@ export function buildView(e: IdaEngine): IdaOutput {
   if (dom) rect(dom.startT, dom.originHigh, null, dom.originLow, '#3b82f6', 0.2, `Impulso dominante ${tfName(cx.h4.target)} ${dom.dir === 1 ? '↑' : '↓'}`);
   // acumulaciones
   const accs = e.zones.filter(z => z.type === 'ACCUMULATION');
-  const shown = c.showHistoricZones ? accs.slice(-8) : accs.filter(z => !z.frozen || e.setups.some(s => s.zoneId === z.id && !['STOPPED', 'CLOSED', 'CANCELLED', 'EXPIRED'].includes(s.state))).slice(-2);
+  const liveIds = new Set(e.setups.filter(s => !['STOPPED', 'CLOSED', 'CANCELLED', 'EXPIRED'].includes(s.state)).map(s => s.zoneId));
+  if (e.forming) liveIds.add(e.forming.id);
+  const shown = c.showHistoricZones ? accs.slice(-4) : accs.filter(z => liveIds.has(z.id));
   for (const z of shown) {
-    const end = z.breakIdx != null ? b[z.breakIdx][0] : null; const dead = z.state === 'EXPIRED' || z.state === 'INVALIDATED';
-    rect(z.startT, z.high, end, z.low, '#9ca3af', dead ? 0.1 : 0.22, `Acumulación ${tfn}`);
-    seg(z.startT, end, z.mid, '#f97316', `50 % ${tfn} ${f(z.mid)}`, true);
+    const end = z.breakIdx != null ? b[z.breakIdx][0] : null; const dead = z.state === 'EXPIRED' || z.state === 'INVALIDATED'; const lab = liveIds.has(z.id);
+    rect(z.startT, z.high, end, z.low, '#9ca3af', dead ? 0.1 : 0.22, lab ? `Acumulación ${tfn}` : '');
+    seg(z.startT, end, z.mid, '#f97316', lab ? `50 % ${tfn} ${f(z.mid)}` : '', true);
     seg(z.startT, end, z.high, '#9ca3af', '', false); seg(z.startT, end, z.low, '#9ca3af', '', false);
   }
   // cuadrículas de retroceso estructural y niveles rotos
@@ -53,7 +55,7 @@ export function buildView(e: IdaEngine): IdaOutput {
   // operaciones
   const plans: { s: Setup; pending: boolean }[] = [];
   const traded = sets.filter(s => s.entry != null), pend = sets.filter(s => s.state === 'SIGNAL_CONFIRMED');
-  const histN = c.showHistoricTrades ? 6 : 0;
+  const histN = c.showHistoricTrades ? 2 : 0;
   for (const s of traded.filter(x => !e.isOpen(x)).slice(-histN)) plans.push({ s, pending: false });
   for (const s of traded.filter(x => e.isOpen(x))) plans.push({ s, pending: false });
   for (const s of pend) plans.push({ s, pending: true });
@@ -103,6 +105,6 @@ export function buildView(e: IdaEngine): IdaOutput {
     status, color, dir: focus ? (focus.dir === 1 ? 'LONG' : 'SHORT') : null, mode: focus ? (focus.mode === 'CONTINUATION' ? 'Continuación' : 'Cambio de estructura') : '—', rows, reason,
     entry: px, sl: focus?.slInit, tps: focus?.tps?.map((p, i) => ({ p, rr: px != null && focus.slInit != null ? Math.abs(p - px) / Math.abs(px - focus.slInit) : 0, hit: focus.hits.some(h => h.n === i + 1) })), confl, setupId: focus?.id,
   };
-  const pr: number[] = []; for (const p of plans) { pr.push(p.s.slInit!, ...p.s.tps!); }
+  const pr: number[] = []; for (const p of plans) if (p.pending || e.isOpen(p.s)) pr.push(p.s.slInit!, p.s.entry ?? p.s.signalPrice!, ...p.s.tps!);
   return { items, panel, focusRange: pr.length ? [Math.min(...pr), Math.max(...pr)] : null, events: e.events.map(x => ({ id: x.id, type: x.type, text: x.text, time: x.time })), lastClosedT: b[n - 1][0] };
 }

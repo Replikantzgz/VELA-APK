@@ -27,7 +27,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "gen:lwc": "node scripts/gen-lwc.js"
+    "gen:lwc": "node scripts/gen-lwc.js",
+    "test:ida": "bash tests/run.sh tests/ida.test.ts"
   },
   "private": true
 }

@@ -2,7 +2,13 @@ import { Strategy } from './strategy';
 
 // Estrategias del usuario, precargadas. Se pueden editar o borrar desde la app.
 // Las líneas marcadas «(Asunción)» son referencias que la estrategia original no fija con números.
+export const IDA_STRATEGY: Strategy = {
+  id: 'def-ida50', kind: 'ida', name: 'IDA 50 — Impulso dominante y acumulación',
+  rules: `ESTRATEGIA ALGORÍTMICA LOCAL (sin IA, identificador dominant_impulse_accumulation_50). Se calcula en el propio móvil con reglas deterministas y velas cerradas, y se actualiza sola con cada vela cerrada.
+Impulso dominante → acumulación lateral → ruptura → retesteo del 50 % → confirmación de reversión (envolvente, pin bar, microestructura, CHoCH) + RSI → entrada, stop estructural y objetivos estructurales (sin ratios fijos). Ajustes y backtest en el engranaje del panel.`,
+};
 export const DEFAULT_STRATEGIES: Strategy[] = [
+  IDA_STRATEGY,
   {
     id: 'def-ichimoku', name: 'Ichimoku multicripto',
     rules: `ICHIMOKU MULTICRIPTO

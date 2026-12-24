@@ -1,5 +1,5 @@
 // Estrategias escritas por el usuario en lenguaje natural. La IA las ejecuta sobre el gráfico.
-export type Strategy = { id: string; name: string; rules: string };
+export type Strategy = { id: string; name: string; rules: string; kind?: 'ida' };
 
 export const STRATEGY_TEMPLATES: { name: string; rules: string }[] = [
   { name: 'Pullback a EMA20/50 en tendencia',

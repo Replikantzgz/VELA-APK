@@ -220,6 +220,8 @@ function drawOne(d, sel) {
   else if (d.k === 'hray') { seg(a.x, a.y, W, a.y); ctx.fillText(f(d.a.p), a.x + 4, a.y - 4); }
   else if (d.k === 'text') { ctx.font = '13px -apple-system,Roboto,sans-serif'; const tw = ctx.measureText(d.text).width + 12; ctx.fillStyle = 'rgba(15,17,23,.85)'; ctx.fillRect(a.x, a.y - 18, tw, 22); ctx.strokeRect(a.x, a.y - 18, tw, 22); ctx.fillStyle = d.color || '#fff'; ctx.fillText(d.text, a.x + 6, a.y - 2); }
   else if (d.k === 'plan') drawPlan(d, a, W);
+  else if (d.k === 'tag') { ctx.font = 'bold 10px -apple-system,Roboto,sans-serif'; ctx.fillStyle = d.color || '#facc15'; ctx.fillText(d.text, a.x - 6, a.y + (d.below ? 12 : -5)); }
+  else if (d.k === 'seg' && b) { ctx.lineWidth = 1.3; if (d.dash) ctx.setLineDash([6, 4]); seg(a.x, a.y, b.x, b.y); ctx.setLineDash([]); if (d.label) { ctx.font = 'bold 10px -apple-system,Roboto,sans-serif'; ctx.fillStyle = d.color; ctx.fillText(d.label, Math.max(4, Math.min(a.x, b.x) + 4), a.y - 3); } }
   else if (!b || b.y == null) return;
   else if (d.k === 'trend') seg(a.x, a.y, b.x, b.y);
   else if (d.k === 'arrow') { seg(a.x, a.y, b.x, b.y); const ang = Math.atan2(b.y - a.y, b.x - a.x); ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - 12 * Math.cos(ang - .4), b.y - 12 * Math.sin(ang - .4)); ctx.lineTo(b.x - 12 * Math.cos(ang + .4), b.y - 12 * Math.sin(ang + .4)); ctx.closePath(); ctx.fill(); }
@@ -253,18 +255,18 @@ function drawPlan(d, a, W) {
   const Y = p => main.priceToCoordinate(p); const ye = Y(d.a.p), ys = Y(d.stop); if (ye == null || ys == null) return;
   const box = (ya, yb, col) => { ctx.fillStyle = col; ctx.fillRect(x1, Math.min(ya, yb), x2 - x1, Math.abs(yb - ya)); };
   ctx.save(); if (d.pending) ctx.globalAlpha = .62;
-  box(ye, ys, 'rgba(242,54,69,.30)');
-  const GR = ['rgba(120,224,196,.20)', 'rgba(34,171,148,.34)', 'rgba(8,153,129,.52)']; let prev = ye; let top = Math.min(ye, ys);
+  box(ye, ys, 'rgba(239,68,68,.22)');
+  const GR = ['rgba(134,239,172,.20)', 'rgba(34,197,94,.23)', 'rgba(21,128,61,.28)']; let prev = ye; let top = Math.min(ye, ys);
   tps.forEach((tp, i) => { const y = Y(tp); if (y == null) return; box(prev, y, GR[i] || GR[2]); prev = y; top = Math.min(top, y); });
   const risk = Math.abs(d.a.p - d.stop) || 1;
   ctx.restore(); ctx.font = 'bold 10px -apple-system,Roboto,sans-serif';
   const pill = (txt, x, y, col) => { const w = ctx.measureText(txt).width + 8; const px = Math.min(x, x2 - w - 2); ctx.fillStyle = 'rgba(15,17,23,.82)'; ctx.fillRect(px, y - 11, w, 14); ctx.fillStyle = col; ctx.fillText(txt, px + 4, y); };
   const line = (p, col, txt, below) => { const y = Y(p); if (y == null) return; ctx.strokeStyle = col; ctx.lineWidth = 1.5; if (d.pending) ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke(); ctx.setLineDash([]); pill(txt, x1 + 2, below ? y + 13 : y - 2, col); };
   const pc = p => ((p - d.a.p) / d.a.p * 100);
-  line(d.a.p, '#e0e3eb', 'Entrada ' + f(d.a.p), !long);
-  line(d.stop, '#ff6b78', 'SL ' + f(d.stop) + ' (' + pc(d.stop).toFixed(1) + '%)', long);
-  const TC = ['#8ff0d8', '#4fd1b4', '#2ee6a8'];
-  tps.forEach((tp, i) => line(tp, TC[i] || TC[2], 'TP' + (i + 1) + ' ' + f(tp) + ' · ' + (Math.abs(tp - d.a.p) / risk).toFixed(1) + 'R', !long));
+  line(d.a.p, '#3b82f6', 'Entrada ' + f(d.a.p), !long);
+  line(d.stop, '#ef4444', 'SL ' + f(d.stop) + ' (' + pc(d.stop).toFixed(1) + '%)', long);
+  const TC = ['#86efac', '#22c55e', '#15803d'];
+  tps.forEach((tp, i) => line(tp, TC[i] || TC[2], 'TP' + (i + 1) + ' ' + f(tp) + ' · ' + (pc(tp) >= 0 ? '+' : '') + pc(tp).toFixed(1) + '% · ' + (Math.abs(tp - d.a.p) / risk).toFixed(1) + 'R' + ((d.hit || [])[i] ? ' ✓' : ''), !long));
   if (d.tag) { ctx.font = 'bold 11px -apple-system,Roboto,sans-serif'; const tw = ctx.measureText(d.tag).width + 12; const ty = top > 44 ? top - 40 : top + 16; ctx.fillStyle = d.pending ? '#ff9800' : long ? '#22ab94' : '#f23645'; ctx.fillRect(x1, ty, Math.min(tw, W - x1 - 2), 20); ctx.fillStyle = '#fff'; ctx.fillText(d.tag, x1 + 6, ty + 14); }
   ctx.lineWidth = 1.5; ctx.font = '11px -apple-system,Roboto,sans-serif';
 }
@@ -279,7 +281,7 @@ function hit(x, y) {
     if (dd < 14) return i; }
   return -1;
 }
-function saveDrawings() { post({ type: 'drawings', drawings: drawings }); }
+function saveDrawings() { post({ type: 'drawings', drawings: drawings.filter(d => !d.ida) }); }
 chart.subscribeClick(p => { if (tool || !p.point) return; selected = hit(p.point.x, p.point.y); post({ type: 'selected', index: selected }); });
 let down = null;
 cv.addEventListener('pointerdown', e => { if (!tool) return; e.preventDefault(); const pt = fromXY(e.offsetX, e.offsetY);
@@ -370,6 +372,11 @@ window.cmd = m => {
       if (m.plan) drawings.push({ k: 'plan', a: { t: bars[n - 1].time, p: m.plan.entry }, stop: m.plan.stop, tps: m.plan.tps, tag: m.plan.tag || '', pending: !!m.plan.pending, len: 44, color: '#22ab94', ai: true });
       planRange = null; if (m.plan) { const ps = [m.plan.entry, m.plan.stop].concat(m.plan.tps); const pad = (Math.max.apply(null, ps) - Math.min.apply(null, ps)) * 0.08; planRange = [Math.min.apply(null, ps) - pad, Math.max.apply(null, ps) + pad]; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 70), to: n + 50 }); chart.priceScale('right').applyOptions({ autoScale: true }); }
       saveDrawings(); }
+    else if (m.type === 'drawIDA') { drawings = drawings.filter(d => !d.ida); const n = bars.length; if (n < 2) return;
+      (m.items || []).forEach(it => { const d = Object.assign({ ida: true }, it); if (d.ext != null && d.b) d.b = { t: l2t(n - 1 + d.ext), p: d.b.p }; if (d.k === 'plan') d.color = '#22ab94'; drawings.push(d); });
+      planRange = null; const fr = m.focus; if (fr) { const pad = (fr[1] - fr[0]) * 0.08; planRange = [fr[0] - pad, fr[1] + pad]; chart.priceScale('right').applyOptions({ autoScale: true }); if (m.fit) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 90), to: n + 40 }); }
+      selected = -1; }
+    else if (m.type === 'clearIDA') { planRange = null; drawings = drawings.filter(d => !d.ida); selected = -1; }
     else if (m.type === 'clearAI') { planRange = null; drawings = drawings.filter(d => !d.ai); selected = -1; saveDrawings(); }
     else if (m.type === 'fit') { chart.timeScale().fitContent(); }
     else if (m.type === 'goLive') { chart.timeScale().scrollToRealTime(); }

@@ -1,3 +1,4 @@
+import { IdaPanel } from './ida/view';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -5,7 +6,7 @@ import { C, HBtn, Icon, st, uid } from './ui';
 import { Plan, Result } from './ai';
 import { STRATEGY_TEMPLATES, Strategy } from './strategy';
 
-export type StratRes = { result: Result | null; plan: Plan | null; text: string; time: number; symId?: string; iv?: string; error?: string; win?: number };
+export type StratRes = { result: Result | null; plan: Plan | null; text: string; time: number; symId?: string; iv?: string; error?: string; win?: number; ida?: IdaPanel };
 
 // ---------------- Creador de estrategias ----------------
 export function StrategyModal({ visible, onClose, strategies, activeId, isOn, onSave, onDelete, onActivate, onToCode, codeBusy }: {
@@ -104,8 +105,10 @@ export function StrategyPanel({ name, busy, res, fmt, onRefresh, onCancel, onEdi
   const [open, setOpen] = useState(false);
   const r = res?.result, plan = res?.plan;
   const pending = !!plan?.pending;
-  const status = busy ? 'ANALIZANDO… (toca ✕ para cancelar)' : res?.error ? 'ERROR' : !res ? 'SIN ANÁLISIS · pulsa ↻' : plan ? (pending ? 'PENDIENTE' : plan.dir === 'long' ? 'COMPRA ACTIVA' : 'VENTA ACTIVA') : 'SIN SEÑAL';
-  const color = res?.error ? C.down : plan ? (pending ? '#ff9800' : plan.dir === 'long' ? C.up : C.down) : C.muted;
+  const ida = res?.ida;
+  const IC: Record<string, string> = { ok: C.up, wait: '#ff9800', bad: C.down, none: C.muted };
+  const status = ida && !res?.error ? (busy ? 'ACTUALIZANDO…' : ida.status) : busy ? 'ANALIZANDO… (toca ✕ para cancelar)' : res?.error ? 'ERROR' : !res ? 'SIN ANÁLISIS · pulsa ↻' : plan ? (pending ? 'PENDIENTE' : plan.dir === 'long' ? 'COMPRA ACTIVA' : 'VENTA ACTIVA') : 'SIN SEÑAL';
+  const color = res?.error ? C.down : ida ? IC[ida.color] : plan ? (pending ? '#ff9800' : plan.dir === 'long' ? C.up : C.down) : C.muted;
   const hhmm = res ? new Date(res.time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
   const Lvl = ({ k, v, c }: { k: string; v: number; c: string }) => (
     <View style={{ backgroundColor: C.panel2, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, marginRight: 5, marginBottom: 5, borderLeftWidth: 3, borderLeftColor: c }}>
@@ -117,19 +120,37 @@ export function StrategyPanel({ name, busy, res, fmt, onRefresh, onCancel, onEdi
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 10, paddingRight: 2, height: 42 }}>
         <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color, marginRight: 8 }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color, fontSize: 12, fontWeight: '800' }} numberOfLines={1}>{status}{plan ? ` · ${Math.round(plan.prob)}%` : ''}</Text>
+          <Text style={{ color, fontSize: 12, fontWeight: '800' }} numberOfLines={1}>{status}{ida ? (ida.dir ? ` · ${ida.dir}` : '') : plan ? ` · ${Math.round(plan.prob)}%` : ''}</Text>
           <Text style={{ color: res?.error ? C.down : C.muted, fontSize: 10 }} numberOfLines={res?.error ? 2 : 1}>{res?.error ? res.error : `${name}${hhmm ? ` · ${hhmm}` : ''}`}</Text>
         </View>
         {busy ? <HBtn icon="close-circle-outline" color={C.accent} onPress={onCancel} /> : <HBtn icon="refresh" onPress={onRefresh} />}
-        <HBtn icon={detail ? 'eye' : 'eye-off-outline'} onPress={onDetail} />
-        <HBtn icon="pencil" onPress={onEdit} />
+        {!ida && <HBtn icon={detail ? 'eye' : 'eye-off-outline'} onPress={onDetail} />}
+        <HBtn icon={ida ? 'cog' : 'pencil'} onPress={onEdit} />
         <HBtn icon={open ? 'chevron-down' : 'chevron-up'} onPress={() => setOpen(!open)} />
         <HBtn icon="power" color={C.down} onPress={onOff} />
       </View>
       {open && (
         <ScrollView style={{ paddingHorizontal: 10 }} contentContainerStyle={{ paddingBottom: 10 }} nestedScrollEnabled>
           {res?.error && <Text style={{ color: C.down, fontSize: 12 }}>{res.error}</Text>}
-          {!res && busy && <Text style={st.small}>La IA está aplicando tu estrategia al gráfico…</Text>}
+          {!res && busy && <Text style={st.small}>{name.startsWith('IDA') ? 'Calculando…' : 'La IA está aplicando tu estrategia al gráfico…'}</Text>}
+          {ida && (
+            <>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {ida.entry != null && <Lvl k={ida.dir || 'ENTRADA'} v={ida.entry} c="#3b82f6" />}
+                {ida.sl != null && <Lvl k="STOP" v={ida.sl} c={C.down} />}
+                {(ida.tps || []).map((t, i) => <Lvl key={i} k={`TP${i + 1}${t.hit ? ' ✓' : ''} · ${t.rr.toFixed(1)}R`} v={t.p} c={['#86efac', '#22c55e', '#15803d'][i] || '#15803d'} />)}
+              </View>
+              {!!ida.reason && <Text style={{ color: '#ff9800', fontSize: 12, marginBottom: 6 }}>⏳ {ida.reason}</Text>}
+              <Text style={{ color: C.muted, fontSize: 10, fontWeight: '800', marginBottom: 3 }}>DIAGNÓSTICO · {ida.mode.toUpperCase()}</Text>
+              {ida.rows.map((r, i) => (
+                <View key={i} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 3 }}>
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: IC[r.s], marginRight: 7 }} />
+                  <Text style={{ color: C.muted, fontSize: 11, width: 118 }} numberOfLines={1}>{r.k}</Text>
+                  <Text style={{ color: C.text, fontSize: 11, flex: 1 }}>{r.v}</Text>
+                </View>
+              ))}
+            </>
+          )}
           {plan && (
             <>
               {pending && !!r?.trigger && <Text style={{ color: '#ff9800', fontSize: 12, marginBottom: 6 }}>⏳ Entrada cuando: {r.trigger}</Text>}
@@ -154,7 +175,7 @@ export function StrategyPanel({ name, busy, res, fmt, onRefresh, onCancel, onEdi
             </View>
           )}
           {!!r?.summary && <Text style={{ color: C.text, fontSize: 12, marginTop: 6, lineHeight: 17 }}>{r.summary}</Text>}
-          {!plan && !!res && !res.error && <Text style={[st.small, { marginTop: 4 }]}>Ahora mismo la estrategia no da operación. Se re-analiza sola con cada nueva vela.</Text>}
+          {!ida && !plan && !!res && !res.error && <Text style={[st.small, { marginTop: 4 }]}>Ahora mismo la estrategia no da operación. Se re-analiza sola con cada nueva vela.</Text>}
         </ScrollView>
       )}
     </View>

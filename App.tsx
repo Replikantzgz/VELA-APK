@@ -20,6 +20,12 @@ import { DEFAULT_STRATEGIES } from './src/strategyDefaults';
 import { StrategyModal, StrategyPanel, StrategyPill, StratRes } from './src/StrategyUI';
 import { DEFAULT_INDS, IndInst, titleOf } from './src/indicators';
 import { Script, TEMPLATES } from './src/scripts';
+import { IDA_STRATEGY } from './src/strategyDefaults';
+import { IdaEngine } from './src/ida/engine';
+import { IdaConfig, IDA_NAME } from './src/ida/config';
+import { buildView } from './src/ida/view';
+import { STANDARD_VARIANTS, fmtStat, runBacktest } from './src/ida/backtest';
+import { IdaSettings } from './src/IdaSettings';
 import { APP_VERSION, DEFAULT_UPDATE_SOURCE, UpdateInfo, checkForUpdate } from './src/update';
 
 
@@ -121,6 +127,12 @@ function Main() {
   const [stratRes, setStratRes] = useState<StratRes | null>(null);
   const [stratCache, setStratCache, cacheLoaded] = usePersist<Record<string, StratRes>>('stratCache', {});
   const [stratDetail, setStratDetail] = usePersist<boolean>('stratDetail', false);
+  const [idaCfg, setIdaCfg] = usePersist<Partial<IdaConfig>>('idaCfg', {});
+  const [idaOpen, setIdaOpen] = useState(false);
+  const idaEng = useRef<{ key: string; e: IdaEngine } | null>(null);
+  const idaSeen = useRef<Set<string>>(new Set());
+  const idaRef = useRef<() => void>(() => {});
+  const isIda = strategies.find(x => x.id === stratOn.id)?.kind === 'ida';
   const stratKey = (id = stratOn.id) => `${cur.id}|${iv}|${id}`;
   const [stratBusyUi, setStratBusyUi] = useState(false);
   const [codeBusy, setCodeBusy] = useState(false);
@@ -144,6 +156,7 @@ function Main() {
         return s;
       });
       if (out.some(s => s.id === 'def-gann')) return out.filter(s => s.id !== 'def-gann');
+      if (!out.some(s => s.id === 'def-ida50')) return [IDA_STRATEGY, ...out];
       return changed ? out : list;
     });
   }, [stratLoaded]); // eslint-disable-line
@@ -339,8 +352,57 @@ function Main() {
     showToast(`Vigilando ${cur.symbol} ${iv} cada 15 min`, C.accent);
     setTimeout(() => runWatchRef.current(), 600);
   };
+  // ---- IDA 50: motor algorítmico local (sin IA); solo velas cerradas; incremental ----
+  const closedBars = (bars: number[][]) => { const now = Date.now() / 1000, tfS = intervalSecs(ivRef.current); return bars.filter(b => b[0] + tfS <= now); };
+  const runIda = async () => {
+    if (!stratOn.on || !isIda || stratBusy.current) return;
+    stratBusy.current = true; setStratBusyUi(true);
+    const symId = cur.id, ivNow = iv;
+    try {
+      const snap = await getSnapshot(false, 6000);
+      if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
+      const tfS = intervalSecs(ivNow), closed = closedBars(snap.bars);
+      const key = `${symId}|${ivNow}|${snap.decimals}|${JSON.stringify(idaCfg)}`;
+      const fresh = !idaEng.current || idaEng.current.key !== key;
+      if (fresh) idaEng.current = { key, e: new IdaEngine(idaCfg, tfS, snap.decimals) };
+      const view = buildView(idaEng.current!.e.feed(closed));
+      setStratRes({ result: null, plan: null, text: '', time: Date.now(), symId, iv: ivNow, ida: view.panel });
+      send({ type: 'drawIDA', items: view.items, focus: view.focusRange, fit: fresh });
+      // alertas: solo eventos de las últimas 2 velas cerradas, sin duplicados (id = activo + temporalidad + zona + evento)
+      for (const ev of view.events) {
+        const id = `${symId}|${ivNow}|${ev.id}`; if (idaSeen.current.has(id)) continue; idaSeen.current.add(id);
+        if (!fresh || ev.time >= view.lastClosedT - tfS) { if (ev.time >= view.lastClosedT - tfS) { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); notify(`${cur.symbol} · IDA 50`, ev.text); } }
+      }
+    } catch (e: any) { showToast('IDA 50: ' + String(e.message).slice(0, 140), C.down); setStratRes(r => ({ result: null, plan: null, text: '', time: Date.now(), error: e.message, ida: r?.ida })); }
+    finally { stratBusy.current = false; setStratBusyUi(false); }
+  };
+  idaRef.current = runIda;
+  const idaBacktest = async (c: IdaConfig, mode: 'one' | 'compare' | 'assets') => {
+    const tfS = intervalSecs(iv), L: string[] = [];
+    if (mode === 'assets') {
+      let totN = 0, totR = 0;
+      for (const s of watchlist.slice(0, 12)) {
+        try {
+          const bb = (await fetchBars(s, iv, tdKey, 1000)).map(x => [x.time, x.open, x.high, x.low, x.close, x.volume]);
+          const r = runBacktest(closedBars(bb), c, tfS, 2, 0.7); totN += r.all.trades; totR += r.all.netR;
+          L.push(`${s.symbol}: ${fmtStat(r.all)}`);
+        } catch { L.push(`${s.symbol}: sin datos`); }
+      }
+      return `POR ACTIVO (${iv}, ~1000 velas cada uno)\n` + L.join('\n') + `\nTOTAL: ${totN} operaciones · ${totR.toFixed(1)}R`;
+    }
+    const snap = await getSnapshot(false, 20000), bars = closedBars(snap.bars), dec = snap.decimals;
+    const head = `${cur.symbol} ${iv} · ${bars.length} velas cerradas`;
+    if (mode === 'one') {
+      const r = runBacktest(bars, c, tfS, dec, 0.7);
+      return [head, `GENERAL: ${fmtStat(r.all)}`, `LONG: ${fmtStat(r.long)}`, `SHORT: ${fmtStat(r.short)}`, `CONTINUACIÓN: ${fmtStat(r.continuation)}`, `CAMBIO DE ESTRUCTURA: ${fmtStat(r.reversal)}`,
+        `CALIBRACIÓN (70 % inicial): ${fmtStat(r.calibration!)}`, `VALIDACIÓN fuera de muestra (30 % final): ${fmtStat(r.validation!)}`, `Casos ambiguos (stop primero): ${r.ambiguous} · canceladas: ${r.cancelled} · abiertas: ${r.open}`].join('\n');
+    }
+    for (const v of STANDARD_VARIANTS(c)) { await new Promise(r => setTimeout(r, 30)); const r = runBacktest(bars, v.cfg, tfS, dec, 0); L.push(`${v.name}: ${fmtStat(r.all)}`); }
+    return head + '\n' + L.join('\n');
+  };
   const runStrategy = async () => {
     const s = strategies.find(x => x.id === stratOn.id);
+    if (s?.kind === 'ida') return runIda();
     if (!stratOn.on || !s || stratBusy.current) return;
     if (!aiKey) { setStratRes({ result: null, plan: null, text: '', time: Date.now(), error: 'Falta la API key de la IA (Ajustes → IA).' }); return; }
     stratBusy.current = true; setStratBusyUi(true); lastStrat.current = Date.now();
@@ -391,19 +453,23 @@ function Main() {
     if (!stratOn.on || !cacheLoaded) return;
     const hit = stratCache[stratKey()];
     const t = setTimeout(() => {
+      if (isIda) { idaRef.current(); return; }
       if (hit) { setStratRes(hit); drawStrat(hit, stratDetail); } else { setStratRes(null); send({ type: 'clearAI' }); }
     }, 1200);
     return () => clearTimeout(t);
-  }, [initTick, stratOn.on, stratOn.id, cacheLoaded]); // eslint-disable-line
+  }, [initTick, stratOn.on, stratOn.id, cacheLoaded, isIda]); // eslint-disable-line
   const toggleDetail = () => { const d = !stratDetail; setStratDetail(d); if (stratRes) drawStrat(stratRes, d); };
   const activateStrategy = (s: Strategy) => {
     const again = stratOn.on && stratOn.id === s.id;
+    const prev = strategies.find(x => x.id === stratOn.id);
+    if (stratOn.on && prev && prev.id !== s.id) send({ type: prev.kind === 'ida' ? 'clearIDA' : 'clearAI' }); // limpia solo los dibujos de la estrategia anterior
+    if (s.kind === 'ida') { setStratRes(null); setStratOn({ on: true, id: s.id }); setStratOpen(false); setTab('chart'); setTimeout(() => idaRef.current(), 300); return; }
     setStratOn({ on: true, id: s.id }); setStratOpen(false); setTab('chart');
     if (!aiKey) Alert.alert('IA', 'Configura tu API key en Ajustes → IA para que la estrategia pueda analizar el gráfico.');
     if (!stratCache[stratKey(s.id)] || again) setTimeout(() => runStrategyRef.current(), 200);
   };
   const stratToggleOn = () => { const s = strategies.find(x => x.id === stratOn.id) || strategies[0]; if (!s) setStratOpen(true); else activateStrategy(s); };
-  const stratOff = () => { setStratOn({ ...stratOn, on: false }); setStratRes(null); lastStratSig.current = ''; send({ type: 'clearAI' }); showToast('Estrategia desactivada', C.muted); };
+  const stratOff = () => { setStratOn({ ...stratOn, on: false }); setStratRes(null); lastStratSig.current = ''; send({ type: isIda ? 'clearIDA' : 'clearAI' }); if (isIda) idaEng.current = null; showToast('Estrategia desactivada', C.muted); };
   const saveStrategy = (s: Strategy) => setStrategies(l => (l.some(x => x.id === s.id) ? l.map(x => (x.id === s.id ? s : x)) : [...l, s]));
   const deleteStrategy = (id: string) => { setStrategies(l => l.filter(x => x.id !== id)); if (stratOn.id === id) stratOff(); };
   const strategyToCode = async (s: Strategy) => {
@@ -416,6 +482,7 @@ function Main() {
     } catch (e: any) { Alert.alert('IA', e.message); } finally { setCodeBusy(false); }
   };
   const onNewBar = () => {
+    if (stratOn.on && isIda) idaRef.current(); // IDA es local y gratuita: se actualiza con cada vela cerrada
     if (ai.auto && aiKey && Date.now() - lastAuto.current > ai.autoMins * 60000) { lastAuto.current = Date.now(); runAI(undefined, true); }
   };
   const genScript = async (prompt: string) => {
@@ -494,7 +561,7 @@ function Main() {
               javaScriptEnabled scrollEnabled={false} bounces={false} overScrollMode="never" setSupportMultipleWindows={false}
               onContentProcessDidTerminate={() => { setReady(false); web.current?.reload(); }} />
             {stratOn.on
-              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} detail={stratDetail} onDetail={toggleDetail} onRefresh={() => runStrategyRef.current()} onCancel={() => stratAbort.current?.abort()} onEdit={() => setStratOpen(true)} onOff={stratOff} />
+              ? <StrategyPanel name={strategies.find(x => x.id === stratOn.id)?.name || 'Estrategia'} busy={stratBusyUi} res={stratRes} fmt={fmtPrice} detail={stratDetail} onDetail={toggleDetail} onRefresh={() => runStrategyRef.current()} onCancel={() => stratAbort.current?.abort()} onEdit={() => (isIda ? setIdaOpen(true) : setStratOpen(true))} onOff={stratOff} />
               : <StrategyPill name={strategies.find(x => x.id === stratOn.id)?.name || strategies[0]?.name || ''} onOn={stratToggleOn} onOpen={() => setStratOpen(true)} />}
             {toast && <Pressable style={[st.toast, { backgroundColor: toast.color }]} onPress={() => { setToast(null); setAiOpen(toast.text.startsWith('IA')); }}><Text style={st.toastTxt}>{toast.text}</Text></Pressable>}
             {rp.on && (
@@ -551,6 +618,7 @@ function Main() {
       <ScriptEditor visible={!!editScript} script={editScript} onClose={() => setEditScript(null)} onSave={saveScript} testResult={testRes} aiBusy={genBusy} onAI={genScript}
         onTest={(code, params) => { setTestRes(null); send({ type: 'testScript', code, params }); }} />
       <BacktestModal visible={btOpen} onClose={() => setBtOpen(false)} list={bt} />
+      <IdaSettings visible={idaOpen} cfg={idaCfg} onClose={() => setIdaOpen(false)} onSave={c => { setIdaCfg(c); setIdaOpen(false); showToast('IDA 50: ajustes guardados', C.accent); setTimeout(() => idaRef.current(), 200); }} onBacktest={idaBacktest} />
       <StrategyModal visible={stratOpen} onClose={() => setStratOpen(false)} strategies={strategies} activeId={stratOn.id} isOn={stratOn.on}
         onSave={saveStrategy} onDelete={deleteStrategy} onActivate={activateStrategy} onToCode={strategyToCode} codeBusy={codeBusy} />
       <AIModal visible={aiOpen} onClose={() => setAiOpen(false)} symbol={cur.symbol} items={chat} busy={aiBusy} configured={!!aiKey}

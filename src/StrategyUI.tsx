@@ -118,7 +118,7 @@ export function StrategyPanel({ name, busy, res, fmt, onRefresh, onCancel, onEdi
         <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color, marginRight: 8 }} />
         <View style={{ flex: 1 }}>
           <Text style={{ color, fontSize: 12, fontWeight: '800' }} numberOfLines={1}>{status}{plan ? ` · ${Math.round(plan.prob)}%` : ''}</Text>
-          <Text style={{ color: C.muted, fontSize: 10 }} numberOfLines={1}>{name}{hhmm ? ` · ${hhmm}` : ''}</Text>
+          <Text style={{ color: res?.error ? C.down : C.muted, fontSize: 10 }} numberOfLines={res?.error ? 2 : 1}>{res?.error ? res.error : `${name}${hhmm ? ` · ${hhmm}` : ''}`}</Text>
         </View>
         {busy ? <HBtn icon="close-circle-outline" color={C.accent} onPress={onCancel} /> : <HBtn icon="refresh" onPress={onRefresh} />}
         <HBtn icon={detail ? 'eye' : 'eye-off-outline'} onPress={onDetail} />

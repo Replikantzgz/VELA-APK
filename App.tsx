@@ -348,7 +348,21 @@ function Main() {
     const symId = cur.id, ivNow = iv;
     try {
       const snap = await getSnapshot(cfg.withImage, 700); snap.change24 = quotes[cur.id]?.change;
-      const raw = await askAI(cfg, analystPrompt(ai.deep !== false, s), [{ role: 'user', text: describeSnapshot(snap, undefined, true), image: cfg.withImage ? snap.image : null }], 3600, 0.1, ac.signal);
+      const sys = analystPrompt(ai.deep !== false, s), userTxt = describeSnapshot(snap, undefined, true);
+      const call = (img: boolean) => askAI(cfg, sys, [{ role: 'user', text: userTxt, image: img && cfg.withImage ? snap.image : null }], 3600, 0.1, ac.signal);
+      let raw: string;
+      try { raw = await call(true); }
+      catch (e1: any) {
+        const m = String(e1?.message || '');
+        if (/cancelad|tardó más/i.test(m)) throw e1;
+        // reintento automático: sin imagen si el error apunta a la imagen/tamaño; igual si es un fallo puntual de red o de servidor
+        const noImg = /image|imagen|vision|multimodal|modalit|content|too (long|large)|context|token|payload|400|413/i.test(m);
+        const transient = /network|fetch|429|rate|limit|5\d\d|overload|unavailable|busy|timeout|gateway/i.test(m);
+        if (!noImg && !transient) throw e1;
+        await new Promise(r => setTimeout(r, 1500));
+        if (ac.signal.aborted) throw new Error('Cancelado.');
+        raw = await call(!noImg);
+      }
       if (curRef.current.id !== symId || ivRef.current !== ivNow) return;
       const { clean, result } = parseResult(raw);
       const plan = planOf(result, 0, 1);
@@ -363,7 +377,7 @@ function Main() {
           notify(`${cur.symbol} · ${s.name}: ${plan.pending ? 'PENDIENTE ' : ''}${plan.dir === 'long' ? 'COMPRA' : 'VENTA'}`, `${plan.pending && plan.trigger ? plan.trigger + ' · ' : ''}Entrada ${f(plan.entry)} · Stop ${f(plan.stop)} · TP1 ${f(plan.tps[0])} · TP2 ${f(plan.tps[1])} · TP3 ${f(plan.tps[2])}`);
         }
       } else lastStratSig.current = '';
-    } catch (e: any) { if (e.message === 'Cancelado.') { showToast('Análisis cancelado', C.muted); return; } setStratRes(r => ({ result: r?.result ?? null, plan: r?.plan ?? null, text: r?.text ?? '', time: Date.now(), error: e.message })); }
+    } catch (e: any) { if (e.message === 'Cancelado.') { showToast('Análisis cancelado', C.muted); return; } showToast('Estrategia: ' + String(e.message).slice(0, 160), C.down); setStratRes(r => ({ result: r?.result ?? null, plan: r?.plan ?? null, text: r?.text ?? '', time: Date.now(), symId: r?.symId, iv: r?.iv, win: r?.win, error: e.message })); }
     finally { stratBusy.current = false; setStratBusyUi(false); }
   };
   runStrategyRef.current = runStrategy;
